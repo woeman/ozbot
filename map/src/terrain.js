@@ -205,16 +205,22 @@ export class Terrain {
     geo.setAttribute("aStateD", new THREE.BufferAttribute(this.aStateD, 1));
     geo.setAttribute("aFarm", new THREE.BufferAttribute(this.aFarm, 1));
     geo.setAttribute("aDesert", new THREE.BufferAttribute(this.aDesert, 1));
+    this.aRelief = this._relief();
+    geo.setAttribute("aRelief", new THREE.BufferAttribute(this.aRelief, 1));
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    this.uniforms = { uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") } };
+    this.uniforms = { uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") },
+      uLinePx: { value: 0 }, uStatePx: { value: 0 }, uLineDark: { value: 0.3 }, uStateCol: { value: new THREE.Color("#5a4a3a") }, uStateAlpha: { value: 0.8 }, uStateHalo: { value: 0.1 },
+      uRelief: { value: 0 }, uReliefFar: { value: 0 }, uRock: { value: 0 }, uMottle: { value: 0 }, uRockCol: { value: new THREE.Color("#8a5a40") }, uSunDir: { value: new THREE.Vector3(-0.6, 0.55, -0.6).normalize() } };
     this.material.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uniforms);
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float aFarm; attribute float aDesert; attribute float aUrban; attribute float aGroove; attribute float aStateD; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;")
-        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFarm = aFarm; vDesert = aDesert; vUrban = aUrban; vGroove = aGroove; vStateD = aStateD; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+        .replace("#include <common>", "#include <common>\nattribute float aFarm; attribute float aDesert; attribute float aUrban; attribute float aGroove; attribute float aStateD; attribute float aRelief; varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFarm = aFarm; vDesert = aDesert; vUrban = aUrban; vGroove = aGroove; vStateD = aStateD; vRelief = aRelief; vN = objectNormal; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
-          uniform float uPatch, uPatchKm, uDune, uCamDist, uNight, uGrain, uGW, uGDark; uniform vec3 uEarth; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;
+          uniform float uPatch, uPatchKm, uDune, uCamDist, uNight, uGrain, uGW, uGDark; uniform vec3 uEarth;
+          uniform float uLinePx, uStatePx, uLineDark, uStateAlpha, uStateHalo; uniform vec3 uStateCol;
+          uniform float uRelief, uReliefFar, uRock, uMottle; uniform vec3 uRockCol, uSunDir; varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;
           float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float tn(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
             return mix(mix(th(i),th(i+vec2(1,0)),u.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),u.x), u.y); }`)
@@ -241,8 +247,48 @@ export class Terrain {
               diffuseColor.rgb *= 1.0 + ((g1 - 0.5) * 0.7 + (g2 - 0.5) * 0.5) * uGrain * (0.4 + 0.6 * nearF);
               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 1.04, 0.8), sw * uGrain * 2.2 * (1.0 - vDesert));
             }
+            // terrain texture that stays readable from far away (it scales with zoom instead of fading):
+            //  - relief shading from the slope, exaggerated more the further out you are, so ranges and canyons show
+            //  - rugged ground (real local relief) gets a crag / rock texture whose size follows the camera distance
+            //  - a broad mottle so big flat areas are not one flat colour
+            {
+              float zf = smoothstep(300.0, 4500.0, uCamDist);
+              if (uRelief > 0.0) {
+                float k = 1.0 + uReliefFar * zf;
+                vec3 n = normalize(vec3(vN.x * k, vN.y, vN.z * k));
+                float sh = dot(n, uSunDir) - uSunDir.y;               // 0 on flat ground
+                diffuseColor.rgb *= clamp(1.0 + sh * uRelief * (0.8 + 0.8 * zf), 0.55, 1.45);
+              }
+              if (uRock > 0.0 && vRelief > 0.02) {
+                float sc = max(6.0, uCamDist * 0.006);                 // pattern size in km, about constant on screen
+                vec2 rp = vWP.xz / sc;
+                float c1 = tn(rp), c2 = tn(rp * 2.7 + 9.1), c3 = tn(rp * 6.3 + 3.7);
+                float crag = c1 * 0.55 + c2 * 0.3 + c3 * 0.15;
+                float rk = smoothstep(0.05, 0.5, vRelief) * uRock;
+                float strata = 0.5 + 0.5 * sin(vWP.y * 2.2 + c1 * 4.0);   // banded rock on high rugged ground
+                vec3 rc = mix(diffuseColor.rgb, uRockCol * (0.85 + 0.3 * strata), 0.55);
+                diffuseColor.rgb = mix(diffuseColor.rgb, rc * (0.75 + 0.5 * crag), rk * smoothstep(0.35, 0.6, crag + vRelief * 0.4));
+              }
+              if (uMottle > 0.0) {
+                float m = tn(vWP.xz / 160.0) * 0.6 + tn(vWP.xz / 55.0 + 4.0) * 0.4;
+                diffuseColor.rgb *= 1.0 + (m - 0.5) * uMottle * (0.5 + zf);
+              }
+            }
             // carved grooves between territories: a dark earthen core with a light bevelled lip (Vassalia look)
-            if (uGDark > 0.0) {
+            if (uLinePx > 0.0 || uStatePx > 0.0) {
+              // soft style: thin, even-width lines (about the same on screen at every zoom),
+              // territories as a gentle darkening of the ground, states as a fine coloured line with a faint halo
+              float kmPx = uCamDist * 0.00068;
+              float gv = abs(vGroove), aa = max(fwidth(gv), kmPx * 0.6);
+              float hw = uLinePx * kmPx * 0.5;
+              float tl = (1.0 - smoothstep(hw - aa, hw + aa, gv)) * step(0.001, uLinePx);
+              diffuseColor.rgb *= 1.0 - tl * uLineDark;
+              float aS = max(fwidth(vStateD), kmPx * 0.6), hs = uStatePx * kmPx * 0.5;
+              float sl = (1.0 - smoothstep(hs - aS, hs + aS, vStateD)) * step(0.001, uStatePx);
+              float halo = 1.0 - smoothstep(hs, hs * 5.0 + aS, vStateD);
+              diffuseColor.rgb *= 1.0 - halo * uStateHalo;
+              diffuseColor.rgb = mix(diffuseColor.rgb, uStateCol, sl * uStateAlpha);
+            } else if (uGDark > 0.0) {
               float w = uGW * clamp(uCamDist / 1500.0, 0.5, 3.5), gv = abs(vGroove), aa = max(fwidth(gv), 0.01);
               float core = 1.0 - smoothstep(w * 0.26 - aa, w * 0.26 + aa, gv);
               float awS = max(fwidth(vStateD), 0.01);
@@ -269,6 +315,32 @@ export class Terrain {
   }
 
   // ---------- heights ----------
+  // local relief (0..1): how rugged the ground is around each vertex, from the real elevation data
+  _relief() {
+    const G = this.G, nx = G.nx, ny = G.ny, out = new Float32Array(this.N), e = G.elev;
+    const R = 2;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i; if (G.mask[k] < 128) continue;
+      let lo = 1e9, hi = -1e9;
+      for (let dj = -R; dj <= R; dj++) { const jj = j + dj; if (jj < 0 || jj >= ny) continue;
+        for (let di = -R; di <= R; di++) { const ii = i + di; if (ii < 0 || ii >= nx) continue; const v = e[jj * nx + ii]; if (v < lo) lo = v; if (v > hi) hi = v; } }
+      out[k] = Math.min(1, Math.max(0, (hi - lo - 60) / 500));
+    }
+    return out;
+  }
+  applyTexture(S) {
+    const T = S.terrain, U = this.uniforms;
+    U.uRelief.value = T.reliefShade ?? 0; U.uReliefFar.value = T.reliefFar ?? 0; U.uRock.value = T.rockTexture ?? 0; U.uMottle.value = T.mottle ?? 0;
+    U.uRockCol.value.set(S.palette.rockFace || S.rocks.colour || "#8a5a40");
+  }
+  // border line style (live: no rebuild needed). lineStyle "soft" = thin lines, "carved" = Vassalia grooves
+  applyLines(S) {
+    const T = S.terrain, U = this.uniforms, soft = T.lineStyle === "soft";
+    U.uLinePx.value = soft && T.regions ? T.territoryLinePx : 0;
+    U.uStatePx.value = soft ? T.stateLinePx : 0;
+    U.uLineDark.value = T.territoryLineDark; U.uStateAlpha.value = T.stateLineAlpha; U.uStateHalo.value = T.stateLineHalo;
+    U.uStateCol.value.set(S.palette.stateLine || "#5a4a3a");
+  }
   updateHeights(S) {
     const G = this.G, T = S.terrain, ex = T.elevationExaggeration;
     this._regions(S);
@@ -283,7 +355,7 @@ export class Terrain {
         const hl = (Math.max(e, 0) / 1000) * ex;
         y = s * (T.landLift + hl);
         if (this.lakeType[k]) y = Math.min(y, T.landLift * 0.6 + hl * 0.9);
-        if (gw > 0 && gd > 0) {
+        if (gw > 0 && gd > 0 && T.lineStyle !== "soft") {
           // carved grooves between territories (deeper on state lines), with a bevelled lip
           const gr = 1 - smooth(0, gw * 0.7, Math.abs(rk[k])), gs = 1 - smooth(0, gw * 0.9, bk[k]);
           y -= gd * Math.max(gr, gs * 1.3) * s;
@@ -302,6 +374,7 @@ export class Terrain {
     this.geometry.attributes.aGroove.needsUpdate = true; this.geometry.attributes.aStateD.needsUpdate = true;
     this.uniforms.uGW.value = gw; this.uniforms.uGDark.value = gw > 0 ? T.grooveDark : 0;
     this.uniforms.uEarth.value.set(S.palette.earth || "#4a3a28");
+    this.applyLines(S); this.applyTexture(S);
     this.geometry.computeVertexNormals();
     this.geometry.computeBoundingSphere();
     this.material.flatShading = !!T.flatShading;
@@ -417,7 +490,14 @@ export class Terrain {
       this.aUrban[k] = wu / sum;
       r /= sum; g /= sum; b /= sum;
       // lakes
-      if (this.lakeType[k] === 1) { r = col.salt.r; g = col.salt.g; b = col.salt.b; }
+      if (this.lakeType[k] === 1) {
+        // salt pans: cream crust with pink and grey-brown patches, not one flat white
+        const n1 = this.noise2[k], h = hash2(k, 13);
+        const pink = Math.max(0, n1) * 0.55, mud = Math.max(0, -n1) * 0.4 + h * 0.08;
+        r = col.salt.r * (1 - mud * 0.25) + (0.86 - col.salt.r) * pink;
+        g = col.salt.g * (1 - mud * 0.3) + (0.66 - col.salt.g) * pink;
+        b = col.salt.b * (1 - mud * 0.35) + (0.64 - col.salt.b) * pink;
+      }
       else if (this.lakeType[k] === 2) { r = col.fresh.r; g = col.fresh.g; b = col.fresh.b; }
       // state tint: whole-state wash + band along borders
       const sc = stateCols[G.state[k] - 1];

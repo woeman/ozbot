@@ -20,7 +20,7 @@ Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no se
 - **Map, Jobs, Growth, Housing, Rain** at the bottom right tint the states by that number.
 - **Events** sets off a drought, a cyclone, a Chinese property slump and so on, for testing.
 - The game saves itself in the browser every quarter. The menu saves to and loads from a file.
-- No right-click is needed. Drag or two-finger scroll moves the map, pinch or scroll zooms, Shift-drag
+- No right-click is needed. Drag moves the map, scroll or pinch zooms, Shift-drag
   turns it, and the buttons at the bottom left do the same.
 
 ## How it is put together

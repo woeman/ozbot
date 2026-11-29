@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { toXZ, mulberry } from "./geo.js";
+import { rockClusterGeo, ROCK_CLUSTERS, moreIcons } from "./landmarks2.js";   // round 2: canyons, outback, Big Things, coast
 
 const _col = new THREE.Color();
 // Non-indexed, uv-free geometry with a per-vertex colour. `hex` may be a function (cx, cy, cz) -> hex,
@@ -284,25 +285,30 @@ const RANGE_ICONS = [
 ];
 
 const sstep = THREE.MathUtils.smoothstep;
-const MAX_ICONS = 64;
+const MAX_ICONS = 160;
 
 export class Landmarks {
   constructor(scene, terrain) {
     this.scene = scene; this.T = terrain;
     this.group = new THREE.Group(); scene.add(this.group);
-    this.uIcon = { value: Array.from({ length: MAX_ICONS * 2 }, () => new THREE.Vector4(0, -1e4, 0, 0)) };
+    // per-icon data in a float texture (2 texels per icon: xyz + scale, cos/sin of the turn): no uniform-count limits
+    this.iconData = new Float32Array(MAX_ICONS * 2 * 4);
+    this.iconTex = new THREE.DataTexture(this.iconData, MAX_ICONS * 2, 1, THREE.RGBAFormat, THREE.FloatType);
+    this.iconTex.magFilter = this.iconTex.minFilter = THREE.NearestFilter; this.iconTex.needsUpdate = true;
+    this.uIcon = { value: this.iconTex };
     const hook = (sh) => {
-      sh.uniforms.uIcon = this.uIcon;
+      sh.uniforms.uIconTex = this.uIcon;
       sh.vertexShader = sh.vertexShader
         .replace("#include <common>", `#include <common>
-          attribute float aIcon; uniform vec4 uIcon[${MAX_ICONS * 2}];
-          vec3 _icRot(vec3 v, vec2 cs) { return vec3(cs.x * v.x + cs.y * v.z, v.y, -cs.y * v.x + cs.x * v.z); }`)
-        .replace("#include <beginnormal_vertex>", `vec3 objectNormal = _icRot(normal, uIcon[int(aIcon) * 2 + 1].xy);
+          attribute float aIcon; uniform highp sampler2D uIconTex;
+          vec3 _icRot(vec3 v, vec2 cs) { return vec3(cs.x * v.x + cs.y * v.z, v.y, -cs.y * v.x + cs.x * v.z); }
+          vec4 _icA() { return texelFetch(uIconTex, ivec2(int(aIcon) * 2, 0), 0); }
+          vec4 _icB() { return texelFetch(uIconTex, ivec2(int(aIcon) * 2 + 1, 0), 0); }`)
+        .replace("#include <beginnormal_vertex>", `vec3 objectNormal = _icRot(normal, _icB().xy);
           #ifdef USE_TANGENT
             vec3 objectTangent = vec3(tangent.xyz);
           #endif`)
-        .replace("#include <begin_vertex>", `vec4 _ic = uIcon[int(aIcon) * 2];
-          vec3 transformed = _icRot(position * _ic.w, uIcon[int(aIcon) * 2 + 1].xy) + _ic.xyz;`);
+        .replace("#include <begin_vertex>", `vec4 _ic = _icA(); vec3 transformed = _icRot(position * _ic.w, _icB().xy) + _ic.xyz;`);
     };
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, flatShading: true });
     this.mat.onBeforeCompile = hook;
@@ -386,6 +392,23 @@ export class Landmarks {
       for (const [lon, lat] of [[149.3, -19.75], [151.9, -23.45], [145.6, -14.9]]) { const [x, z] = at(lon, lat); add(small, x, z, { y: 0.05, rot: lon, near: 2.2, k: 220, max: 6, vanish: tier2 }); }
     }
 
+    // --- round 2: canyons & gorges, Red Centre and outback, Big Things, coast and high country ---
+    const groups = { canyons: L.showCanyons !== false, outback: L.showOutbackLandmarks !== false, big: L.showBigThings !== false, coast: L.showCoastLandmarks !== false };
+    for (const [build, lon, lat, o, grp] of moreIcons(far)) {
+      if (!groups[grp]) continue;
+      const p = o.y !== undefined ? toXZ(lon, lat) : this._land(lon, lat, 12);
+      add(build(), p[0], p[1], o);
+    }
+    // far-visible rock country: hero-scaled mesa / butte / tor / jump-up clusters across the interior
+    if (L.showRockClusters !== false) {
+      const n = Math.round(L.rockClusters ?? ROCK_CLUSTERS.length), sz = L.rockClusterSize ?? 1;
+      const pick = [...ROCK_CLUSTERS.filter((r) => r[3] === 1), ...ROCK_CLUSTERS.filter((r) => r[3] !== 1)].slice(0, n);
+      pick.forEach(([lon, lat, kind, tier], i) => {
+        const p = this._land(lon, lat, 12);
+        add(rockClusterGeo(kind, i + 1), p[0], p[1], { near: (tier === 1 ? 3.4 : 3.0) * sz, k: 380, max: tier === 1 ? 7 : 6, vanish: tier === 1 ? null : [far * 1.5, far * 2.1] });
+      });
+    }
+
     // hero skylines: appear as the real CBD buildings shrink away, then grow with distance
     if (H.enabled) {
       const C = S.cities, fs = C.fadeStartKm, fe = C.fadeEndKm;
@@ -429,7 +452,7 @@ export class Landmarks {
     this.mesh = mesh; this.icons = icons; this.S = S;
 
     this.tris = geo.attributes.position.count / 3;
-    for (const v of this.uIcon.value) v.set(0, -1e4, 0, 0);
+    this.iconData.fill(0); this.iconTex.needsUpdate = true;
     this._lastDist = -1;
   }
   // per frame: zoom rule for every icon
@@ -438,7 +461,7 @@ export class Landmarks {
     this._lastDist = dist;
     const S = this.S, L = S.landmarks, H = S.cities.heroSkyline || {}, R = S.rocks;
     const heroOn = L.heroIcons !== false;
-    const U = this.uIcon.value;
+    const U = this.iconData;
     this.icons.forEach((ic, n) => {
       let growth = L.heroGrowth ?? 1, size = L.heroScale ?? 1;
       if (ic.kind === "skyline") { growth = H.growth ?? 1; size = H.size ?? 1; }
@@ -450,8 +473,8 @@ export class Landmarks {
       if (ic.vanish && heroOn) f *= 1 - sstep(dist, ic.vanish[0], ic.vanish[1]);
       f *= ic.near;
       if (f < 0.02) f = 0;
-      U[n * 2].set(ic.pos.x, ic.pos.y, ic.pos.z, f);
-      U[n * 2 + 1].set(Math.cos(ic.rot), Math.sin(ic.rot), 0, 0);
+      U.set([ic.pos.x, ic.pos.y, ic.pos.z, f, Math.cos(ic.rot), Math.sin(ic.rot), 0, 0], n * 8);
     });
+    this.iconTex.needsUpdate = true;
   }
 }
