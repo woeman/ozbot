@@ -34,6 +34,8 @@ Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no se
 | `map/` | A copy of the map prototype (option D, Vassalia Tabletop). Not edited here; see `map/SYNC.md`. |
 | `vendor/ozbot-economy.mjs` | The shared economy, built from [woeman/Commonwealth](https://github.com/woeman/Commonwealth) (`src/ozbot/`, `npm run build:ozbot`). Its guide is `docs/OZBOT_ECONOMY.md` in that repo. |
 | `hub/farm/` | Kurrajong Downs in the hub. `farm.js` runs the farm each month and reports to the economy (pure, tested). `screen.js` is the Dalby panel and the frame that opens the farm game. |
+| `hub/station/` | Bullwaddy Station in the hub, built the same way as the farm: `station.js` runs it each month, `screen.js` is the Tennant Creek panel and the frame that opens the game. |
+| `vendor/station-linked.mjs` | The station's rules with no screen, built from [woeman/nt-station](https://github.com/woeman/nt-station) (`js/linked/`). Refresh with `tools/sync-station.sh`. |
 | `vendor/kd-linked.mjs` | The farm's rules with no screen, built from [woeman/kurrajong-downs](https://github.com/woeman/kurrajong-downs) (`js/linked/`). Refresh with `tools/sync-farm.sh`. |
 | `hub/advisors/` | The advisory team: six economists in 3D who brief the player, run the lessons and answer questions. See "The advisers" below. |
 | `dist/advisors.js`, `dist/advisors-3d.js` | The advisers' own two bundles. `dist/hub.js` does not contain them and does not need them. |
@@ -104,6 +106,7 @@ Its insurers stay inside Mountainside. The hub hears only the share of uninsured
 * `hub/mountain/` holds the hub's side. `tests/mountain.test.mjs` covers it, and `node tools/smoke-mountain.cjs`
   plays a month through the frame in a real browser (slow without a graphics card).
 * The company is saved inside the hub's save and adds a little over 1 MB to it.
+
 ## Shocks, autopilot and Observe mode
 
 - **Random events** arrive on their own: bushfires, floods, cyclones, hail, heatwaves, frost, mouse and locust
@@ -123,3 +126,13 @@ Its insurers stay inside Mountainside. The hub hears only the share of uninsured
 - **The Events button** opens the console: random events on or off, how rough the world is, and any event set
   off by hand at any size.
 - Opening the page with `?quiet` starts with random events off.
+
+## The cattle station
+
+**Bullwaddy Station** sits on the Barkly Tableland near Tennant Creek: 8,400 square kilometres and about
+24,000 Brahman cattle. It began as a copy of Kurrajong Downs and is connected the same way. A manager runs it
+each month and reports to the economy, and **Play the station** opens the game in a frame over the map
+(by default from https://woeman.github.io/nt-station/). It reads the beef price, Barkly weather and the
+live export trade out of Darwin from the shared economy, so a suspension of the trade on the map shuts the
+boats on the station. For an offline copy run `tools/sync-station.sh ../nt-station --page`, which fills
+`station/` beside `index.html` (not committed).
