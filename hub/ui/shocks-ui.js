@@ -185,7 +185,7 @@ export function createShockUi({ st, game, oz, toast, renderAll, setPlaying, open
     $("events")?.remove();
     if (!st.console) return;
     const g = game(), list = g.shocks.consoleList(), cats = ["seasonal", "rare", "bio", "economic", "good", "world"];
-    const fire = (it, tier) => { const rec = g.triggerEvent(it.id, tier); st.console = false; consolePanel(); syncMap(); toast(`${rec.title} begins next month${rec.state !== "national" && rec.place ? " in " + rec.place : ""}.`); if (!ask()) renderAll(); };
+    const fire = (it, tier) => { const rec = g.triggerEvent(it.id, tier); st.console = false; consolePanel(); syncMap(); toast(`${rec.title} begins next month${rec.state !== "national" && rec.place ? " in " + rec.place : ""}.`); ask(); renderAll(); };
     put(document.body, h("div", { id: "events", class: "hub" },
       h("div", { class: "head" }, h("h2", { text: "Events" }), h("button", { class: "x", "aria-label": "Close", onclick: () => { st.console = false; consolePanel(); } }, "×")),
       h("div", { class: "row" }, h("span", { class: "small", text: "Random events" }),
