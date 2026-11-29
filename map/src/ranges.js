@@ -62,6 +62,22 @@ export const RANGES = {
   "flora.carpetFade": [0.2, 2, 0.05], "flora.fadeStartKm": [50, 3000, 10], "flora.fadeEndKm": [100, 4000, 10],
   "vineyards.density": [0, 1.5, 0.01], "vineyards.wineries": [0, 4, 0.05], "vineyards.scale": [0.4, 2.5, 0.05], "vineyards.fadeStartKm": [50, 3000, 10], "vineyards.fadeEndKm": [100, 4000, 10],
   // --- end flora agent ---
+  // --- weather agent ---
+  "lighting.goldenHour": [0, 1.5, 0.01], "lighting.blueHour": [0, 1.5, 0.01], "lighting.skyGlow": [0, 2, 0.01], "lighting.stars": [0, 2, 0.01],
+  "weather.windFromDeg": [0, 360, 1], "weather.windSpeed": [0, 4, 0.05], "weather.cloudCover": [0, 2, 0.01], "weather.cloudSize": [0.3, 2.5, 0.05],
+  "weather.cloudGrowth": [0, 2, 0.05], "weather.cloudHeightKm": [15, 150, 1], "weather.cloudOpacity": [0, 1, 0.01], "weather.cloudParting": [0, 1, 0.01],
+  "weather.closeFade": [0, 2, 0.05], "weather.hideBelowKm": [0, 1500, 10], "weather.cloudShadows": [0, 1, 0.01], "weather.storms": [0, 2, 0.05], "weather.lightning": [0, 3, 0.05],
+  "weather.rainShafts": [0, 2, 0.05], "weather.fronts": [0, 2, 0.05], "weather.cycloneSize": [0.3, 2, 0.05], "weather.seaFog": [0, 2, 0.05],
+  "weather.valleyMist": [0, 2, 0.05], "weather.dust": [0, 2, 0.05], "weather.dustDevils": [0, 20, 1], "weather.snowfall": [0, 2, 0.05],
+  "weather.birds": [0, 3, 0.05], "weather.smokePlumes": [0, 6, 1],
+  // --- end weather agent ---
+  // --- crops agent ---
+  "crops.density": [0, 1.5, 0.01], "crops.scale": [0.6, 2, 0.05], "crops.grainBlocks": [0, 30000, 100], "crops.grainBlockScale": [0.6, 1.1, 0.01],
+  "crops.caneHeight": [0, 0.5, 0.005], "crops.treeHeight": [0.3, 3, 0.05], "crops.rowDetail": [0, 2, 0.05], "crops.waterShine": [0, 2, 0.05], "crops.pivotSpin": [0, 10, 0.1],
+  "crops.buildings": [0, 3, 0.05], "crops.buildingScale": [0.4, 3, 0.05], "crops.caneTrains": [0, 120, 1], "crops.trainSpeed": [0, 5, 0.05], "crops.trainScale": [0.5, 4, 0.05],
+  "crops.buildingFadeStartKm": [50, 2000, 10], "crops.buildingFadeEndKm": [100, 3000, 10], "crops.machineFadeStartKm": [50, 1500, 10], "crops.machineFadeEndKm": [100, 2000, 10],
+  "crops.trainFadeStartKm": [50, 1500, 10], "crops.trainFadeEndKm": [100, 2000, 10],
+  // --- end crops agent ---
   "quality.maxPixelRatio": [0.5, 3, 0.05], "quality.shadowMapSize": [512, 4096, 512],
   // --- transport agent ---
   "transport.highwayWidth": [0, 4, 0.05], "transport.highwayOpacity": [0, 1, 0.01], "transport.railWidth": [0, 4, 0.05], "transport.railOpacity": [0, 1, 0.01],
@@ -71,4 +87,16 @@ export const RANGES = {
   "transport.zoomRefKm": [20, 1000, 5], "transport.zoomScale": [0, 1.2, 0.01], "transport.speedZoom": [0, 1.5, 0.01],
   "transport.fadeStartKm": [100, 8000, 50], "transport.fadeEndKm": [200, 9000, 50], "transport.headlights": [0, 3, 0.05], "transport.minorFade": [0, 1, 0.01], "transport.cityTraffic": [0, 0.9, 0.01], "transport.suburbanTrains": [0, 60, 1],
   // --- end transport agent ---
+  // --- water agent ---
+  "water.riverWidth": [0, 4, 0.05], "water.riverGrowth": [0, 1.5, 0.01], "water.riverFlow": [0, 4, 0.05], "water.riverGlints": [0, 3, 0.05], "water.riverOpacity": [0, 1, 0.01],
+  "water.valleys": [0, 4, 0.05], "water.riparian": [0, 1, 0.01], "water.redGums": [0, 3, 0.05], "water.beaches": [0, 1.5, 0.01], "water.beachKm": [0, 4, 0.05],
+  "water.cliffs": [0, 1.5, 0.01], "water.rockPlatforms": [0, 2, 0.01], "water.mangroves": [0, 2, 0.01], "water.turbidWater": [0, 1.5, 0.01],
+  "water.reefPatches": [0, 1, 0.01], "water.reefHalo": [0, 2, 0.01], "water.reefSurf": [0, 2, 0.01], "water.propScale": [0.2, 4, 0.05], "water.propFadeKm": [100, 3000, 10], "water.propFadeMul": [0.2, 4, 0.05],
+  "water.ships": [0, 4, 0.05], "water.boats": [0, 4, 0.05], "water.vesselScale": [0.2, 4, 0.05], "water.vesselZoomRefKm": [10, 500, 5], "water.vesselZoomScale": [0, 1.2, 0.01],
+  "water.vesselSpeed": [0, 5, 0.05], "water.shipFadeKm": [200, 8000, 50], "water.boatFadeKm": [100, 4000, 25],
+  "wildlife.whales": [0, 4, 0.05], "wildlife.whaleSpeed": [0, 5, 0.05], "wildlife.breaches": [0, 1, 0.01], "wildlife.dolphins": [0, 1, 0.01], "wildlife.turtles": [0, 4, 0.05],
+  "wildlife.penguins": [0, 4, 0.05], "wildlife.seals": [0, 1, 0.01], "wildlife.kangaroos": [0, 3, 0.05], "wildlife.emus": [0, 3, 0.05], "wildlife.koalas": [0, 3, 0.05],
+  "wildlife.crocodiles": [0, 4, 0.05], "wildlife.pelicans": [0, 4, 0.05], "wildlife.brolgas": [0, 4, 0.05], "wildlife.scale": [0.2, 4, 0.05], "wildlife.growth": [0, 2, 0.05],
+  "wildlife.fadeKm": [100, 3000, 10], "wildlife.marineFadeKm": [200, 6000, 50],
+  // --- end water agent ---
 };

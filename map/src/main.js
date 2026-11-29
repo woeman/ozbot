@@ -16,10 +16,13 @@ import { Rural } from "./rural.js";
 import { Outback } from "./outback.js";   // round 2: lakes, desert ornaments
 // --- end landmarks agent ---
 import { Transport } from "./transport.js"; // --- transport agent ---
+import { Water } from "./water.js"; // --- water agent ---
+import { Weather } from "./weather.js"; // --- weather agent ---
 // --- flora agent ---
 import { Flora } from "./flora.js";
 import { Vineyards } from "./vineyards.js";
 // --- end flora agent ---
+import { Crops, cropDebug } from "./crops.js"; // --- crops agent ---
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function deepAssign(dst, src) {
@@ -67,8 +70,10 @@ function main() {
   const terrain = new Terrain(G);
   scene.add(terrain.mesh);
   const ocean = new Ocean(scene, terrain);
+  const water = new Water(scene, terrain, ocean); // --- water agent --- (before the first heights(): it carves the river valleys)
   const sky = new Sky(scene, renderer);
   sky.sun.shadow.mapSize.set(S.quality.shadowMapSize, S.quality.shadowMapSize);
+  const weather = new Weather(scene, terrain, ocean, sky); // --- weather agent ---
   const props = new Props(scene, terrain);
   const cities = new Cities(scene, terrain);
   const landmarks = new Landmarks(scene, terrain);
@@ -81,6 +86,7 @@ function main() {
   const flora = new Flora(scene, terrain);
   const vineyards = new Vineyards(scene, terrain);
   // --- end flora agent ---
+  const crops = new Crops(scene, terrain); // --- crops agent ---
   const borders = new Ribbon(scene, terrain, G.borders, { stepKm: 4, lift: 0.3, order: 3 });
   const riverLines = () => G.rivers.filter((r) => (r.rank ?? 99) <= S.borders.riverMaxRank).map((r) => r.line);
   const rivers = new Ribbon(scene, terrain, riverLines(), { stepKm: 5, lift: 0.15, order: 2 });
@@ -118,6 +124,7 @@ function main() {
     terrain.updateHeights(S);
     borders.rebuild(); rivers.lines = riverLines(); rivers.rebuild(); roads.rebuild();
     transport.rebuildHeights(); // --- transport agent ---
+    water.rebuildHeights(S); // --- water agent ---
     if (markers) for (const it of markers.items) { it.base.y = Math.max(0, terrain.heightAt(it.base.x, it.base.z)); it.group.position.y = it.base.y; }
   }
   function colours() { terrain.updateColours(S, S.lighting.month); lastMonth = S.lighting.month; }
@@ -128,6 +135,8 @@ function main() {
     rural.rebuild(S); outback.rebuild(S); landmarks.rebuild(S);   // all follow the colour zones / peaks / heights
     // --- end landmarks agent ---
     flora.rebuild(S, props); vineyards.rebuild(S);   // --- flora agent ---
+    water.rebuild(S); // --- water agent ---
+    crops.rebuild(S); // --- crops agent ---
   }
   function buildCities() { cities.rebuild(S); landmarks.rebuild(S); }
   function applyLive() {
@@ -136,6 +145,8 @@ function main() {
     rivers.set(S.palette.river, S.borders.rivers ? 0.85 : 0, S.borders.riverWidth);
     roads.set(S.palette.road || "#e8d9b0", S.borders.roads ? 0.75 : 0, S.borders.roadWidth || 1);
     transport.apply(S); // --- transport agent ---
+    water.apply(S); // --- water agent ---
+    weather.apply(S); // --- weather agent ---
     applyUI();
     terrain.material.flatShading = !!S.terrain.flatShading; terrain.material.roughness = S.terrain.roughness; terrain.material.needsUpdate = true;
     props.treeMat.flatShading = true;
@@ -235,6 +246,7 @@ function main() {
     outback: (k) => { if (k !== "lakeShimmer") schedule("outback", () => outback.rebuild(S)); },
     // --- end landmarks agent ---
     ocean: () => applyLive(),
+    weather: () => weather.apply(S), // --- weather agent ---
     lighting: (k) => { if (k === "month") colours(); },
     ui: () => applyUI(),
     // --- transport agent ---
@@ -244,6 +256,20 @@ function main() {
     flora: (k) => { if (k !== "followSeason" && k !== "showMonth") schedule("props", buildProps); },
     vineyards: () => schedule("props", buildProps),
     // --- end flora agent ---
+    // --- water agent ---
+    water: (k) => {
+      if (["valleys"].includes(k)) schedule("heights", () => { heights(); buildProps(); buildCities(); });
+      else if (["riparian", "riparianColour"].includes(k)) { colours(); }
+      else if (["estuaries", "rivers"].includes(k)) { water.rebuildHeights(S); schedule("water", () => water.rebuild(S)); applyLive(); }
+      else if (["redGums", "weirs", "lighthouses", "surfClubs", "jetties", "marinas", "seals", "cays", "islands", "mangrovesProps"].includes(k)) schedule("water", () => water.rebuild(S));
+      else if (k === "mangroves") { applyLive(); schedule("water", () => water.rebuild(S)); }
+      else applyLive();
+    },
+    wildlife: (k) => { if (["scale", "growth", "fadeKm", "kangaroos", "emus", "koalas", "crocodiles", "pelicans", "brolgas", "seals", "enabled"].includes(k)) schedule("water", () => water.rebuild(S)); else applyLive(); },
+    // --- end water agent ---
+    // --- crops agent --- live keys update in place; the rest rebuild the districts (and the trees / paddocks that keep clear)
+    crops: (k) => { if (!["trainSpeed", "trainScale", "trainFadeStartKm", "trainFadeEndKm", "pivotSpin", "waterShine", "rowDetail", "caneHeight", "buildingFadeStartKm", "buildingFadeEndKm", "machineFadeStartKm", "machineFadeEndKm"].includes(k)) schedule("props", buildProps); else crops.live(S); },
+    // --- end crops agent ---
     quality: (k) => {
       if (k === "shadowMapSize") { sky.sun.shadow.mapSize.set(S.quality.shadowMapSize, S.quality.shadowMapSize); sky.sun.shadow.map?.dispose(); sky.sun.shadow.map = null; }
       applyLive();
@@ -267,7 +293,10 @@ function main() {
   gui.add(top, "download").name("Download settings.js");
   const NAMES = { palette: "Colours", biomes: "Colour zones", terrain: "Terrain & elevation", borders: "Borders & rivers", trees: "Trees", rocks: "Rocks", cities: "Cities", landmarks: "Landmarks", /* landmarks agent */ rural: "Pastures & stations", outback: "Lakes & outback", markers: "Sub-game markers", ocean: "Ocean", lighting: "Time, season & light", camera: "Camera", labels: "Labels", quality: "Performance" };
   NAMES.transport = "Roads, rail & traffic"; // --- transport agent ---
+  NAMES.weather = "Weather, clouds & birds"; // --- weather agent ---
   NAMES.flora = "Flowers & seasonal colour"; NAMES.vineyards = "Vineyards"; // --- flora agent ---
+  NAMES.water = "Rivers, coast & shipping"; NAMES.wildlife = "Wildlife"; // --- water agent ---
+  NAMES.crops = "Crops & irrigation"; // --- crops agent ---
   const timeCtrls = [];
   for (const cat of Object.keys(S)) {
     if (cat === "label") continue;
@@ -365,11 +394,14 @@ function main() {
     landmarks.update(ctl.dist); rural.update(camera.position); outback.update(camera.position, dt, S);
     // --- end landmarks agent ---
     flora.update(camera.position, S); vineyards.update(camera.position);   // --- flora agent ---
+    crops.update(camera.position, dt, S, ctl.dist); // --- crops agent ---
     borders.width.value = S.borders.width * THREE.MathUtils.clamp(ctl.dist / 1300, 0.12, 4);
     rivers.width.value = S.borders.riverWidth * THREE.MathUtils.clamp(ctl.dist / 900, 0.12, 3);
     roads.width.value = (S.borders.roadWidth || 1) * THREE.MathUtils.clamp(ctl.dist / 900, 0.15, 2.5);
     markers.update(S, camera, ctl.dist, time);
     transport.update(dt, ctl.dist); // --- transport agent ---
+    water.update(dt, camera.position, ctl.dist, S, time, env); // --- water agent ---
+    weather.update(dt, time, S, env, camera, ctl.target, ctl.dist); // --- weather agent ---
     renderer.render(scene, camera);
     labels.update(S, camera, ctl.dist, window.innerWidth, window.innerHeight);
     fpsT += dt; fpsN++; uiT += dt;
@@ -399,6 +431,7 @@ function main() {
   // --- transport agent ---
   window.oz.cities = cities; // --- cities agent --- (perf probes)
   window.oz.transport = transport;
+  window.oz.weather = weather; window.oz.weatherStats = () => weather.stats(); // --- weather agent ---
   window.oz.triBreak = () => { // per-material visible triangle / mesh breakdown (debug)
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), out = {};
     scene.traverseVisible((o) => {
@@ -410,9 +443,11 @@ function main() {
     });
     return Object.fromEntries(Object.entries(out).sort((a, b) => b[1][0] - a[1][0]).slice(0, 14));
   };
+  window.oz.crops = crops; window.oz.cropDebug = (n) => cropDebug(terrain, S, n); window.oz.cropStats = () => ({ ...crops.counts, fieldTris: Math.round(crops.tris), kitMeshes: crops.sets.length, trains: crops.trains.length }); // --- crops agent ---
   window.oz.floraStats = () => ({ flora: flora.counts, floraTris: Math.round(flora.tris), vines: vineyards.counts, vineTris: Math.round(vineyards.tris), canopy: props.counts.canopy, tufts: props.counts.tufts, farmTiles: rural.counts.farmTiles }); // --- flora agent ---
   window.oz.transportStats = () => ({ ...transport.stats, updateMs: +transport.ms.toFixed(3), hwyTris: transport.hwy.tris, railTris: transport.rail.tris });
   // --- end transport agent ---
+  window.oz.water = water; window.oz.waterStats = () => water.stats(); // --- water agent ---
   document.getElementById("loading").style.display = "none";
 }
 

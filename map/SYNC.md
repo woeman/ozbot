@@ -9,7 +9,7 @@ What the hub relies on, and nothing else:
   `#preset`, `#presetBtns`, `#nav` and `#help` (all present in the hub's `index.html`; compare with
   `map/prototype-index.html` after a sync in case the map needs a new one).
 - The classic scripts loaded before the bundle: `data/ozdata.js`, `ozregions.js`, `ozregions-sa3.js`,
-  `oztransport.js`, `settings.js`.
+  `oztransport.js`, `ozwater.js` (round 5), `settings.js`.
 - `window.OZ_HUB = true`, which stops the map drawing its own site panel.
 - `window.oz`: `S`, `G`, `markers`, `selectSite`, `setView`, `recolour()`, `ready`. (Round 4 also exposes `cities`,
   `floraStats()` and `triBreak()`; the hub does not use them.)
