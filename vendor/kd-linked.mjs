@@ -3692,7 +3692,7 @@ function openFarm({ seed = 20270301, name = "Kurrajong Downs", economy }) {
   S.flock.ewes = S.flock.target = OPENING_COWS;
   for (const id in OPENING_CROPPED) {
     const p = S.paddocks.find((x) => x.id === id);
-    if (p) Object.assign(p, { use: "fallow" }, OPENING_CROPPED[id]);
+    if (p) Object.assign(p, { use: "fallow" }, structuredClone(OPENING_CROPPED[id]));
   }
   g.openingBooks();
   g.setEnso();
