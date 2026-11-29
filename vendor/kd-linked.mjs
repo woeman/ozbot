@@ -2992,6 +2992,9 @@ function pilotBefore(g) {
     if (p.moisture < MIN_PROFILE) continue;
     let best = null, bv = -Infinity, bn = 0;
     for (const c of open) {
+      const cr = CROPS[c];
+      if (cr.pilotMoisture && p.moisture < cr.pilotMoisture) continue;
+      if (cr.pilotMax && S.paddocks.filter((q) => q.crop && q.crop.type === c || q.order && q.order.crop === c).length >= cr.pilotMax) continue;
       const n = Math.min(120, g.optimalN(p, c)), v = g.gm(p, c, n);
       if (v > bv) {
         bv = v;
@@ -3056,8 +3059,11 @@ var DOWNS_CROPS = {
   canola: { name: "Chickpeas", sow: [4, 5], grow: 5, yPot: 2, water: 320, cost: 395, frost: 0.9, colour: "#b9a56a" },
   sorghum: { sow: [9, 10, 11], grow: 5, yPot: 4.8, water: 430, cost: 345 }
 };
+var COTTON = { name: "Cotton", season: "summer", sow: [9, 10], grow: 6, yPot: 0.92, water: 560, cost: 900, frost: 0, cereal: false, colour: "#e8e4d8", pilotMax: 1, pilotMoisture: 42 };
+var COTTON_HARVEST_MONTH = 3;
+var BALE_T = 0.227;
 var DOWNS_SOILS = { creek: "Black alluvial clay", redgum: "Black cracking clay", windmill: "Brigalow clay", tophill: "Red-brown loam", stony: "Shallow basalt ridge", back: "Brigalow clay", kelly: "Grey cracking clay" };
-var REGION_PX = { canola: 480, lamb: 760, wool: 2.75 };
+var REGION_PX = { canola: 480, lamb: 760, wool: 2.75, cotton: 1860 };
 var REGION_INDEX = { lamb: "beef", wool: "beef" };
 var REGION_BLOCKED_EVENTS = ["lambdeal", "mulesing", "coldsnap"];
 var OPENING_COWS = 70;
@@ -3069,6 +3075,9 @@ function applyRegion() {
   applied = true;
   for (let i = 0; i < 12; i++) RAIN_MEAN[i] = DALBY_RAIN[i];
   for (const k in DOWNS_CROPS) Object.assign(CROPS[k], DOWNS_CROPS[k]);
+  CROPS.cotton = { ...COTTON };
+  if (!GRAINS.includes("cotton")) GRAINS.push("cotton");
+  HARVEST_MONTH.cotton = COTTON_HARVEST_MONTH;
   for (const p of PADDOCKS) if (DOWNS_SOILS[p.id]) p.soilType = DOWNS_SOILS[p.id];
   const cov = EVENTS.find((e) => e.id === "covenant");
   if (cov) cov.choices = (g) => {
@@ -3119,6 +3128,14 @@ var CattleMethods = {
     this.S.stats.lambsSold += n;
     this.post(`Sold ${n} weaners at $${pr.toFixed(0)}`, [["cash", amt], ["livestock", -amt]], "op:stock");
     this.learnAll(["biological-assets", "accrual-cash"]);
+  },
+  // Local bids sag while everyone is harvesting: cotton is picked in autumn with the sorghum.
+  basis(c, m = this.moy()) {
+    return c === "cotton" ? ([3, 4, 5].includes(m) ? 13 : 0) + (this.S.mods.portStrike > this.S.t ? 26 : 0) : this.baseBasis(c, m);
+  },
+  // Cotton on cotton builds up disease and pests.
+  rotF(p, c) {
+    return c === "cotton" && p.use !== "pasture" && p.last[0] === "cotton" ? 0.8 : this.baseRotF(p, c);
   },
   // Chickpeas fix their own nitrogen, so they yield as if well fertilised whatever was spread.
   expYield(p, c, n, W, m) {
@@ -3257,12 +3274,12 @@ var PHRASES = [
   ],
   ["Keep enough ewe lambs to hold the flock at", "Keep enough heifers to hold the herd at"],
   ["Lambs are too young to sell until November.", "Calves are too young to sell until November."],
-  ["Winter sowing opens. Unsold lambs sold as hoggets", "Weaners sold, heifers kept as replacements"],
+  ["Winter sowing opens. Unsold lambs sold as hoggets", "Cotton picking. Weaners sold, heifers kept"],
   ["Bureau update. Last month for rainfall cover", "Bureau update. Winter sowing opens. Last month to buy rainfall cover"],
   ["Last winter sowing month. Financial year ends 30 June", "Financial year ends 30 June"],
   ["Insurance renews. Award wages rise", "Insurance renews. Last winter sowing month. Award wages go up"],
   ["Shearing and the wool sale", "Frost watch on flowering crops"],
-  ["Barley and canola harvest. Sorghum sowing opens", "Barley and chickpea harvest. Branding. Sorghum sowing opens"],
+  ["Barley and canola harvest. Sorghum sowing opens", "Barley and chickpea harvest. Branding. Sorghum and cotton sowing opens"],
   ["Last sorghum sowing month. Bushfire season starts", "Last sorghum sowing month. Storm season"],
   ["Older ewes culled. Bushfire season", "Older cows culled. Sorghum filling"],
   ["Bushfire season", "Storm season"],
@@ -3415,10 +3432,30 @@ function readEconomy(snap, world = {}) {
     programs: (snap.policy?.programs || []).slice()
   };
 }
+function addCotton(S) {
+  if (!S.silo.cotton) S.silo.cotton = { t: 0, v: 0, prem: 0 };
+  if (!S.harvestPolicy.cotton) S.harvestPolicy.cotton = "sell";
+  if (!S.px.cotton) S.px.cotton = { base: PX_BASE2.cotton, shock: 0 };
+  for (const h of S.hist) if (h.cotton == null) h.cotton = Math.round(PX_BASE2.cotton / (S.macro.fx || 0.67) - 32);
+}
+var balesText = (t) => t.replace(/([\d,]+) t cotton \(([\d.]+) t\/ha\), SOR1/, (_, tt, y) => `${Math.round(+tt.replace(/,/g, "") / BALE_T).toLocaleString("en-AU")} bales of cotton (${(+y / BALE_T).toFixed(1)} bales/ha)`);
 var LinkedGame = class extends Game {
   constructor(S) {
     applyRegion();
     super(S);
+    addCotton(this.S);
+  }
+  baseBasis(...a) {
+    return super.basis(...a);
+  }
+  // The price history the markets tab charts: the standalone game records its own four crops, so add cotton.
+  snapshot(R) {
+    super.snapshot(R);
+    const h = this.S.hist[this.S.hist.length - 1];
+    if (h) h.cotton = this.price("cotton");
+  }
+  baseRotF(...a) {
+    return super.rotF(...a);
   }
   baseExpYield(...a) {
     return super.expYield(...a);
@@ -3532,7 +3569,7 @@ var LinkedGame = class extends Game {
     const R = super.advance();
     for (const p of S.paddocks) if (p.crop && p.crop.type === "canola" && p.crop.n < 90) p.crop.n = 90;
     R.news = R.news.map(cattleWords);
-    for (const it of R.items) it.text = cattleWords(it.text);
+    for (const it of R.items) it.text = balesText(cattleWords(it.text));
     R.link = buildReport(this, R);
     L.last = R.link;
     if (S.ledger.years.length > 12) S.ledger.years.splice(0, S.ledger.years.length - 12);
@@ -3602,7 +3639,7 @@ function describe(g) {
     drought: S.mods.drought > S.t,
     enso: S.climate.enso,
     dam: round(S.climate.dam, 2),
-    prices: { wheat: round(g.price("wheat")), barley: round(g.price("barley")), sorghum: round(g.price("sorghum")), chickpeas: round(g.price("canola")), cattleKg: round(g.woolPrice(), 2), weaner: round(g.lambPrice()), cow: round(g.ewePrice()) },
+    prices: { wheat: round(g.price("wheat")), barley: round(g.price("barley")), sorghum: round(g.price("sorghum")), chickpeas: round(g.price("canola")), cottonBale: round(g.price("cotton") * BALE_T), cattleKg: round(g.woolPrice(), 2), weaner: round(g.lambPrice()), cow: round(g.ewePrice()) },
     region: REGION
   };
 }
@@ -3640,6 +3677,7 @@ var canOpen = (eco) => eco.m === 2;
 function openFarm({ seed = 20270301, name = "Kurrajong Downs", economy }) {
   if (!canOpen(economy)) throw new Error("A linked farm opens its books in March.");
   const S = newState(seed, name);
+  addCotton(S);
   S.link = { v: LINK_VERSION, y0: economy.y, eco: economy, fuel: economy.fuel, level: 1, local: {}, shocks: {}, out: [], claimed: {}, last: null, pilot: {} };
   const g = new LinkedGame(S), M = S.macro;
   M.cash = economy.cash;
@@ -3654,7 +3692,7 @@ function openFarm({ seed = 20270301, name = "Kurrajong Downs", economy }) {
   S.flock.ewes = S.flock.target = OPENING_COWS;
   for (const id in OPENING_CROPPED) {
     const p = S.paddocks.find((x) => x.id === id);
-    if (p) Object.assign(p, { use: "fallow" }, OPENING_CROPPED[id]);
+    if (p) Object.assign(p, { use: "fallow" }, structuredClone(OPENING_CROPPED[id]));
   }
   g.openingBooks();
   g.setEnso();

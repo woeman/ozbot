@@ -9,7 +9,7 @@ import { KX, KZ, LONC, LATC } from "./geo.js";
 // into a soft sheen at distance instead of sparkle noise.
 const SHORE_KM = 60;
 
-function shoreField(G) {
+export function shoreField(G) {   // --- water agent --- exported (coast.js snaps props to the coastline)
   // signed distance (km) to the coast: + at sea, - on land, zero crossing half way between land and sea cells
   const { nx, ny } = G, N = nx * ny;
   const cx = G.step * KX, cz = G.step * KZ;
@@ -52,6 +52,7 @@ export class Ocean {
     const G = terrain.G, N = terrain.N;
     const tex = new Uint8Array(N * 4);
     const sd = shoreField(G);
+    this.shore = sd;   // --- water agent --- signed km to the coast per grid vertex (+ sea, - land)
     for (let k = 0; k < N; k++) {
       const land = G.mask[k] >= 128;
       const depth = land ? 0 : Math.max(1, -G.elev[k]);
@@ -98,6 +99,10 @@ export class Ocean {
       uShelfLine: { value: 0.4 }, uEdgeKm: { value: 400 },
       uCam: { value: new THREE.Vector3() },
       uFogCol: { value: new THREE.Color() }, uFogNear: { value: 1e5 }, uFogFar: { value: 2e5 },
+      // --- water agent --- coast types (R beach, G cliff, B mangrove, A rock platform) and the reef layer (R halo, G outer reef)
+      uCoastTex: { value: null }, uReefTex: { value: null }, uCoastOn: { value: 0 }, uReefOn: { value: 0 },
+      uPlatform: { value: 0.8 }, uPlatformCol: { value: new THREE.Color("#a89a84") }, uTurbid: { value: 0.5 }, uTurbidCol: { value: new THREE.Color("#7f9a7a") }, uReefHalo: { value: 1 }, uN: { value: new THREE.Vector2(G.nx, G.ny) },
+      // --- end water agent ---
     };
     this.moonPath = 0.8;
     this.material = new THREE.ShaderMaterial({
@@ -110,6 +115,7 @@ export class Ocean {
         uniform vec3 uSunDir, uSunCol, uAmb, uSpecDir, uSpecCol, uShallow, uMid, uDeep, uReefCol, uFoamCol, uCam, uFogCol;
         uniform float uFalloff, uCaustic, uGlitter, uFoamW, uWave, uSpeed, uShine, uReef, uFogNear, uFogFar;
         uniform float uFoamLines, uWhitecap, uCurrents, uReflect, uReefShim, uShelfLine, uEdgeKm;
+        uniform sampler2D uCoastTex, uReefTex; uniform float uCoastOn, uReefOn, uPlatform, uTurbid, uReefHalo; uniform vec3 uPlatformCol, uTurbidCol; uniform vec2 uN;   // --- water agent ---
         varying vec3 vW;
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         float n2(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
@@ -123,7 +129,10 @@ export class Ocean {
           float fdw = length(vW - uCam);
           vec2 uv = (xz - uMin) / uSize;
           bool inside = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
-          vec4 t = texture2D(uDepth, clamp(uv, 0.0, 1.0));
+          // --- water agent --- sample at texel centres: grid vertex i sits at uv i/(n-1), texel i is centred at (i+0.5)/n
+          // (without this the shore field drifted up to half a cell, ~3 km, from the mesh coastline near the grid edges)
+          vec2 tuv = (clamp(uv, 0.0, 1.0) * (uN - 1.0) + 0.5) / uN;
+          vec4 t = texture2D(uDepth, tuv);
           // fade the data out towards the grid edge (noise-warped so the fade has no straight line)
           vec2 e2 = min(uv, 1.0 - uv) * uSize;
           float ew = ((n2(xz * 0.004) - 0.5) * 0.5 + (n2(xz * 0.0113 + 3.7) - 0.5) * 0.35) * uEdgeKm;
@@ -154,6 +163,10 @@ export class Ocean {
           float lat = ${LATC.toFixed(4)} - vW.z / ${KZ.toFixed(4)};
           float zone = smoothstep(142.0, 143.5, lon) * smoothstep(-25.0, -23.5, lat) * (1.0 - smoothstep(-11.5, -10.0, lat));
           zone *= smoothstep(10.0, 30.0, seaKm) * (1.0 - smoothstep(110.0, 220.0, seaKm)) * (1.0 - smoothstep(90.0, 260.0, depthM));
+          // --- water agent --- the reef layer (real outer reef line, reef complexes, Ningaloo) replaces the inshore noise zone
+          vec4 rt = vec4(0.0);
+          if (uReefOn > 0.5) { rt = texture2D(uReefTex, tuv); zone = smoothstep(0.04, 0.5, rt.r) * uReefHalo * ef; }
+          // --- end water agent ---
           float rp = n2(xz * 0.06) * 0.65 + n2(xz * 0.21) * 0.35;
           float rfw = fwidth(rp);
           float reefM = zone * smoothstep(0.52, 0.62, rp) * uReef;
@@ -240,6 +253,20 @@ export class Ocean {
               col = mix(col, uFoamCol * (uAmb + uSunCol * 0.6), cap * win * 0.16 * uWhitecap);
             }
           }
+          // --- water agent --- turbid mangrove water in the tropics, and rock platforms off the sea cliffs
+          if (uCoastOn > 0.5) {
+            vec4 ct = texture2D(uCoastTex, tuv);
+            float sdk = max(shoreD, 0.0);
+            float tb = ct.b * (1.0 - smoothstep(2.0, 26.0, sdk + (n2(xz * 0.05) - 0.5) * 10.0)) * uTurbid * ef;
+            col = mix(col, uTurbidCol * (uAmb + uSunCol * 0.55), tb * 0.55);
+            float pw2 = max(0.5, px * 1.2);
+            float pl = ct.a * (1.0 - smoothstep(0.35 * pw2, 1.1 * pw2 + 0.5, sdk + (n2(xz * 0.9) - 0.5) * 0.7)) * uPlatform * ef;
+            float ptex = 0.85 + 0.3 * n2(xz * 2.3);
+            col = mix(col, uPlatformCol * ptex * (uAmb + uSunCol * 0.7), pl * 0.85);
+            float prim = pl * (1.0 - pl) * 4.0 * (0.6 + 0.4 * sin(tt * 1.7 - sdk * 9.0));
+            col = mix(col, uFoamCol * (uAmb + uSunCol * 0.6), prim * 0.35);
+          }
+          // --- end water agent ---
           // ---- foam: crisp line on the coast, soft surf band, and lines of foam lapping towards the shore ----
           float nz = n2(xz * 0.5 + tt * 0.2);
           float shore = smoothstep(0.18 - uFoamW * 0.008, 0.42, mask + (nz - 0.5) * 0.12);

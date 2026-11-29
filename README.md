@@ -34,7 +34,14 @@ Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no se
 | `map/` | A copy of the map prototype (option D, Vassalia Tabletop). Not edited here; see `map/SYNC.md`. |
 | `vendor/ozbot-economy.mjs` | The shared economy, built from [woeman/Commonwealth](https://github.com/woeman/Commonwealth) (`src/ozbot/`, `npm run build:ozbot`). Its guide is `docs/OZBOT_ECONOMY.md` in that repo. |
 | `hub/farm/` | Kurrajong Downs in the hub. `farm.js` runs the farm each month and reports to the economy (pure, tested). `screen.js` is the Dalby panel and the frame that opens the farm game. |
+| `hub/station/` | Bullwaddy Station in the hub, built the same way as the farm: `station.js` runs it each month, `screen.js` is the Tennant Creek panel and the frame that opens the game. |
+| `vendor/station-linked.mjs` | The station's rules with no screen, built from [woeman/nt-station](https://github.com/woeman/nt-station) (`js/linked/`). Refresh with `tools/sync-station.sh`. |
 | `vendor/kd-linked.mjs` | The farm's rules with no screen, built from [woeman/kurrajong-downs](https://github.com/woeman/kurrajong-downs) (`js/linked/`). Refresh with `tools/sync-farm.sh`. |
+| `hub/advisors/` | The advisory team: six economists in 3D who brief the player, run the lessons and answer questions. See "The advisers" below. |
+| `dist/advisors.js`, `dist/advisors-3d.js` | The advisers' own two bundles. `dist/hub.js` does not contain them and does not need them. |
+| `hub/shocks/` | Milestone 5. `catalogue.js` is every shock (odds, places, tiers, effects, headlines, the "why"). `engine.js` rolls them each month from the weather and the state of the economy, paces them, and applies response cards. `responses.js` is the Treasurer's and Reserve Bank's cards. `managers.js` is the stand-in manager for each business that is not connected yet. Pure, tested under node. |
+| `hub/observe/commentary.js` | The explainer: news items that say why the numbers moved. |
+| `hub/fx/` | What the map draws for events: fire fronts, flood water, cyclones, and arrows from Canberra and Martin Place. See its README. |
 | `dist/hub.js` | The built bundle that `index.html` loads. Committed so the game runs straight from a download. |
 
 ```
@@ -42,10 +49,40 @@ npm install
 npm run build          # rebuild dist/hub.js after changing hub/ or map/
 npm test               # the seat rules (node)
 npm run test:browser   # plays both seats in a real browser; SHOTS=shots saves screenshots
+npm run test:advisers  # the advisory team in a real browser (slow without a graphics card)
+node tools/calibrate-shocks.mjs 60 6 standard   # 60 years, 6 seeds: output gap, debt and event counts with and without shocks
 ```
 
 The fonts (Cinzel and Alegreya Sans) load from Google Fonts when online and fall back to system fonts
 offline. They will be bundled when the desktop app is packaged.
+
+## The advisers
+
+Six economists stand at the left of the screen and explain the game as it runs: Adam Smith (chief of staff,
+markets and the businesses), Keynes (the Budget), Hayek (the cash rate and inflation), Ricardo (trade and
+the dollar), Malthus (drought, fire and flood) and Rosa Luxemburg (jobs and households). Click the figure
+for the team panel: this month's briefings, the Foundations lessons, questions a student might ask, and
+the team.
+
+| File | What it is |
+|---|---|
+| `hub/advisors/team.js` | Who they are and what each covers. |
+| `hub/advisors/tips.js` | What they say. Pure rules over the game's snapshot, history and news (tested under node). Add a briefing here. |
+| `hub/advisors/lessons.js` | The 14 Foundations lessons and the test that ticks each one off. |
+| `hub/advisors/panel.js` | The dock, speech bubble and team panel. It reads the hub only through `window.hub` and `window.oz`, so `hub/ui/` has no adviser code in it. |
+| `hub/advisors/stage.js` | The 3D figure: a small three.js canvas of its own, loaded after the map is up. |
+| `hub/advisors/models/*.js` | The figures and their animation clips, as scripts (about 1 MB each, loaded one adviser at a time). |
+| `hub/advisors/portraits.js` | Still portraits, shown until the 3D figure arrives or if the device cannot draw it. |
+
+The figures come from Will's AGORA character pack (Meshy-generated, about 5 MB each as `.glb`). They are not
+kept here in that form. `tools/build-advisors.mjs` shrinks each one (fewer triangles, quantised mesh, 1024px
+WebP texture) and ships the animation clips once for everyone, since all the skeletons share bone names.
+`tools/build-advisor-portraits.cjs` renders the stills. The results are `.js` files, not `.glb`, for two reasons: the hub must run by double-clicking `index.html`
+(a browser will not fetch files from disk), and the playable link does not serve `.glb`. The pack's README
+says to check Meshy's licence before commercial use outside AGORA.
+
+Progress through the lessons and the quiet-mode switch are kept in the browser (`ozbot.advisors.v1`),
+apart from the game save.
 
 ## The farm game
 
@@ -53,3 +90,49 @@ offline. They will be bundled when the desktop app is packaged.
 (https://woeman.github.io/kurrajong-downs/, which needs the internet). For a copy that works offline, run
 `tools/sync-farm.sh ../kurrajong-downs --page`: it puts the whole farm game in `farm/` beside `index.html`
 (about 30 MB, not committed), and the hub uses that instead.
+
+## Mountainside
+
+The Jindabyne marker is Mountainside, the property developer (`woeman/Mountainside`). A manager runs the company
+every month and its report feeds the Snowy Monaro economy. **Play Mountainside** opens the game in a frame over
+the map: time runs by the day there, and each time a month closes in Jindabyne the whole country moves on a month.
+Its insurers stay inside Mountainside. The hub hears only the share of uninsured homes and what disasters cost.
+
+* `vendor/ms-geo.js` and `vendor/ms-linked.js` are Mountainside's terrain and rules with no screen, built from
+  that repo. They load after the map is up (about three seconds), and months that pass before then are replayed.
+* The playable game is looked for in `mountain/` beside `index.html` first, then at the game's public page.
+  `tools/sync-mountain.sh ../Mountainside --web` refreshes the vendor files and fills `mountain/` (about 22 MB,
+  not committed) with the game as several smaller files; `--page` copies the single 22 MB page instead.
+* `hub/mountain/` holds the hub's side. `tests/mountain.test.mjs` covers it, and `node tools/smoke-mountain.cjs`
+  plays a month through the frame in a real browser (slow without a graphics card).
+* The company is saved inside the hub's save and adds a little over 1 MB to it.
+
+## Shocks, autopilot and Observe mode
+
+- **Random events** arrive on their own: bushfires, floods, cyclones, hail, heatwaves, frost, mouse and locust
+  plagues, drought, foot-and-mouth, pandemics, a trade ban, a global financial crisis, commodity crashes, bank
+  failure, port strikes, blackouts, cyber attacks, and good news too (bumper harvests, record snow, a great
+  vintage, export deals, booms). Weather events follow the season, El Niño or La Niña, and how much fuel has
+  built up. Financial ones follow how stretched the economy is. No more than one severe and two major events
+  run at once, and a breather follows each big one.
+- **Response cards.** A big event asks the Treasurer, and sometimes the Reserve Bank, to choose a response.
+  Each card says what it costs and what it trades away. A seat on autopilot answers by itself.
+- **Insurance.** The Treasury drawer has standing programmes (hazard reduction, biosecurity, grid investment)
+  that make some disasters rarer or milder for a small yearly cost.
+- **Autopilot everywhere.** Businesses that are not connected yet are run by a stand-in manager, which shuts,
+  slows or expands with events and files the same monthly report a real game will.
+- **Observe mode** (welcome screen, the Observe button, or the menu) puts everything on autopilot, slows the
+  clock so each story can be read, moves the camera to it, and shows what happened, why, and what it leads to.
+- **The Events button** opens the console: random events on or off, how rough the world is, and any event set
+  off by hand at any size.
+- Opening the page with `?quiet` starts with random events off.
+
+## The cattle station
+
+**Bullwaddy Station** sits on the Barkly Tableland near Tennant Creek: 8,400 square kilometres and about
+24,000 Brahman cattle. It began as a copy of Kurrajong Downs and is connected the same way. A manager runs it
+each month and reports to the economy, and **Play the station** opens the game in a frame over the map
+(by default from https://woeman.github.io/nt-station/). It reads the beef price, Barkly weather and the
+live export trade out of Darwin from the shared economy, so a suspension of the trade on the map shuts the
+boats on the station. For an offline copy run `tools/sync-station.sh ../nt-station --page`, which fills
+`station/` beside `index.html` (not committed).

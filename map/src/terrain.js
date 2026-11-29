@@ -19,6 +19,14 @@ export function regionIdArray(RG) {
   const u8 = b64bytes(RG.region);
   return RG.idBytes === 2 ? new Uint16Array(u8.buffer) : u8;
 }
+// Mitchell grass downs: soft ellipses [lon, lat, rLon, rLat]
+const DOWNS = [[136.0, -18.9, 2.6, 1.7], [134.4, -17.6, 1.0, 0.8], [143.0, -21.6, 2.2, 2.2], [141.6, -19.9, 1.3, 1.0], [144.6, -23.9, 1.2, 1.0]];
+function downsAt(lon, lat, n) {
+  let w = 0;
+  for (const [x, y, rx, ry] of DOWNS) { const d = Math.hypot((lon - x) / rx, (lat - y) / ry) + n * 0.25; w = Math.max(w, 1 - smooth(0.7, 1.05, d)); }
+  return w;
+}
+
 export class Terrain {
   constructor(G) {
     this.G = G;
@@ -210,7 +218,12 @@ export class Terrain {
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
     this.uniforms = { uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") },
       uLinePx: { value: 0 }, uStatePx: { value: 0 }, uLineDark: { value: 0.3 }, uStateCol: { value: new THREE.Color("#5a4a3a") }, uStateAlpha: { value: 0.8 }, uStateHalo: { value: 0.1 },
-      uRelief: { value: 0 }, uReliefFar: { value: 0 }, uRock: { value: 0 }, uMottle: { value: 0 }, uRockCol: { value: new THREE.Color("#8a5a40") }, uSunDir: { value: new THREE.Vector3(-0.6, 0.55, -0.6).normalize() } };
+      uRelief: { value: 0 }, uReliefFar: { value: 0 }, uRock: { value: 0 }, uMottle: { value: 0 }, uBump: { value: 0 }, uRockCol: { value: new THREE.Color("#8a5a40") }, uSunDir: { value: new THREE.Vector3(-0.6, 0.55, -0.6).normalize() } };
+    // --- water agent --- coast shading (beaches, sea cliffs, mangroves) from coast.js: shore distance (ocean data texture, A) + coast types
+    Object.assign(this.uniforms, { uShoreTex: { value: null }, uCoastTex: { value: null }, uCoastOn: { value: 0 }, uCMin: { value: new THREE.Vector2() }, uCSize: { value: new THREE.Vector2(1, 1) }, uCN: { value: new THREE.Vector2(1, 1) },
+      uBeachKm: { value: 0.8 }, uBeach: { value: 1 }, uCliff: { value: 1 }, uMangrove: { value: 1 }, uSandCol: { value: new THREE.Color("#efe2bc") }, uWetSandCol: { value: new THREE.Color("#c9b48a") },
+      uCliffCol: { value: new THREE.Color("#9c7d5e") }, uMangroveCol: { value: new THREE.Color("#4d6a45") } });
+    // --- end water agent ---
     this.material.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uniforms);
       sh.vertexShader = sh.vertexShader
@@ -220,10 +233,23 @@ export class Terrain {
         .replace("#include <common>", `#include <common>
           uniform float uPatch, uPatchKm, uDune, uCamDist, uNight, uGrain, uGW, uGDark; uniform vec3 uEarth;
           uniform float uLinePx, uStatePx, uLineDark, uStateAlpha, uStateHalo; uniform vec3 uStateCol;
-          uniform float uRelief, uReliefFar, uRock, uMottle; uniform vec3 uRockCol, uSunDir; varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;
+          uniform float uRelief, uReliefFar, uRock, uMottle, uBump; uniform vec3 uRockCol, uSunDir;
+          uniform sampler2D uShoreTex, uCoastTex; uniform float uCoastOn, uBeachKm, uBeach, uCliff, uMangrove; uniform vec2 uCMin, uCSize, uCN; uniform vec3 uSandCol, uWetSandCol, uCliffCol, uMangroveCol; /* water agent */
+          varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;
           float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float tn(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
             return mix(mix(th(i),th(i+vec2(1,0)),u.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),u.x), u.y); }`)
+        .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+          // micro relief: bump the shading normal with noise sized to the zoom, strongest on rugged ground,
+          // so hills and ridges read as crinkled, eroded country at every zoom
+          if (uBump > 0.0) {
+            float sc = max(3.0, uCamDist * 0.012);
+            vec2 p = vWP.xz / sc; float e = 0.35;
+            float gx = (tn(p + vec2(e, 0.0)) - tn(p - vec2(e, 0.0))) + 0.5 * (tn(p * 2.3 + vec2(e, 0.0)) - tn(p * 2.3 - vec2(e, 0.0)));
+            float gz = (tn(p + vec2(0.0, e)) - tn(p - vec2(0.0, e))) + 0.5 * (tn(p * 2.3 + vec2(0.0, e)) - tn(p * 2.3 - vec2(0.0, e)));
+            float amt = uBump * (0.25 + 1.5 * vRelief) * (1.0 - vUrban);
+            normal = normalize(normal - mat3(viewMatrix) * vec3(gx, 0.0, gz) * amt);
+          }`)
         .replace("#include <color_fragment>", `#include <color_fragment>
           {
             float far = 1.0 - smoothstep(900.0, 2600.0, uCamDist);
@@ -264,7 +290,7 @@ export class Terrain {
                 vec2 rp = vWP.xz / sc;
                 float c1 = tn(rp), c2 = tn(rp * 2.7 + 9.1), c3 = tn(rp * 6.3 + 3.7);
                 float crag = c1 * 0.55 + c2 * 0.3 + c3 * 0.15;
-                float rk = smoothstep(0.05, 0.5, vRelief) * uRock;
+                float rk = smoothstep(0.05, 0.5, vRelief) * uRock * (0.35 + 0.65 * clamp(vDesert * 1.6, 0.0, 1.0));
                 float strata = 0.5 + 0.5 * sin(vWP.y * 2.2 + c1 * 4.0);   // banded rock on high rugged ground
                 vec3 rc = mix(diffuseColor.rgb, uRockCol * (0.85 + 0.3 * strata), 0.55);
                 diffuseColor.rgb = mix(diffuseColor.rgb, rc * (0.75 + 0.5 * crag), rk * smoothstep(0.35, 0.6, crag + vRelief * 0.4));
@@ -297,6 +323,33 @@ export class Terrain {
               diffuseColor.rgb = mix(diffuseColor.rgb, uEarth, max(core, coreS) * uGDark);
               diffuseColor.rgb *= 1.0 + lip * 0.12 * uGDark;
             }
+            // --- water agent --- beaches with wet sand at the waterline, banded sea cliffs, dark mangrove fringes.
+            // Widths grow with zoom so the coastline still reads from far out.
+            if (uCoastOn > 0.5) {
+              vec2 cuv = (clamp((vWP.xz - uCMin) / uCSize, 0.0, 1.0) * (uCN - 1.0) + 0.5) / uCN;
+              float sa = texture2D(uShoreTex, cuv).a * 2.0 - 1.0;
+              float inl = -sign(sa) * sa * sa * 60.0;                       // km inland of the grid coastline
+              vec4 ct = texture2D(uCoastTex, cuv);
+              float zw = clamp(uCamDist / 220.0, 1.0, 7.0);
+              float wob = (tn(vWP.xz * 0.6) - 0.5) * 0.5 + (tn(vWP.xz * 0.13 + 3.0) - 0.5) * 0.8;
+              float bw = uBeachKm * zw;
+              float beach = (1.0 - smoothstep(bw * 0.7, bw * 1.25, inl + wob * bw * 0.5)) * ct.r * uBeach;
+              float wet = (1.0 - smoothstep(bw * 0.05, bw * 0.35, inl + wob * 0.2)) * beach;
+              vec3 sand = mix(uSandCol, uWetSandCol, wet * 0.8) * (0.94 + 0.12 * tn(vWP.xz * 3.1));
+              diffuseColor.rgb = mix(diffuseColor.rgb, sand, beach * (1.0 - vUrban * 0.5));
+              float mw = 1.6 * zw;
+              float mang = (1.0 - smoothstep(mw * 0.5, mw * 1.3, inl + wob * mw * 0.6)) * ct.b * uMangrove;
+              vec3 mc = uMangroveCol * (0.82 + 0.36 * tn(vWP.xz * 1.7)) * (0.9 + 0.2 * tn(vWP.xz * 0.21));
+              diffuseColor.rgb = mix(diffuseColor.rgb, mc, mang * 0.9);
+              // cliffs: the slab face and a narrow lip, pale limestone / sandstone with dark strata bands
+              float cw = 1.1 * zw;
+              float cl = (1.0 - smoothstep(cw * 0.6, cw * 1.2, inl + wob * 0.4)) * ct.g * uCliff;
+              float steep = 1.0 - smoothstep(0.55, 0.9, normalize(vN).y);
+              float strata = 0.5 + 0.5 * sin(vWP.y * 26.0 + tn(vWP.xz * 0.8) * 3.0);
+              vec3 cc = uCliffCol * (0.62 + 0.5 * strata) * (0.88 + 0.24 * tn(vWP.xz * 2.0));
+              diffuseColor.rgb = mix(diffuseColor.rgb, cc, min(1.0, cl * max(steep * 1.2, 0.55)));
+            }
+            // --- end water agent ---
             // desert dune streaks (NW-SE), warped by noise
             vec2 dd = vWP.xz;
             float ph = dot(dd, normalize(vec2(0.8, 0.6))) / 1.3 + tn(dd / 25.0) * 8.0;
@@ -328,9 +381,20 @@ export class Terrain {
     }
     return out;
   }
+  // ridged multi-octave noise (-0.5..0.5), wavelengths ~25-150 km: ridges with gullies between
+  _detail() {
+    if (this._dt) return this._dt;
+    const d = new Float32Array(this.N);
+    for (let k = 0; k < this.N; k++) {
+      const x = this.lon[k], z = this.lat[k];
+      const r1 = 1 - Math.abs(fbm(x * 0.8 + 11, z * 0.8 - 3, 2)), r2 = 1 - Math.abs(fbm(x * 2.1 - 5, z * 2.1 + 8, 2));
+      d[k] = r1 * r1 * 0.6 + r2 * r2 * 0.4 - 0.45;
+    }
+    return (this._dt = d);
+  }
   applyTexture(S) {
     const T = S.terrain, U = this.uniforms;
-    U.uRelief.value = T.reliefShade ?? 0; U.uReliefFar.value = T.reliefFar ?? 0; U.uRock.value = T.rockTexture ?? 0; U.uMottle.value = T.mottle ?? 0;
+    U.uRelief.value = T.reliefShade ?? 0; U.uReliefFar.value = T.reliefFar ?? 0; U.uRock.value = T.rockTexture ?? 0; U.uMottle.value = T.mottle ?? 0; U.uBump.value = T.bump ?? 0;
     U.uRockCol.value.set(S.palette.rockFace || S.rocks.colour || "#8a5a40");
   }
   // border line style (live: no rebuild needed). lineStyle "soft" = thin lines, "carved" = Vassalia grooves
@@ -354,7 +418,13 @@ export class Terrain {
         const s = Math.min(1, t * cliff);
         const hl = (Math.max(e, 0) / 1000) * ex;
         y = s * (T.landLift + hl);
+        // procedural ridges and gullies on top of the real elevation, strongest on rugged ground
+        if (T.detailHeight > 0 && !this.lakeType[k]) {
+          const dt = this._detail(), rel = this.aRelief[k];
+          y += T.detailHeight * dt[k] * (0.2 + 0.8 * Math.min(1, rel * 1.5 + Math.max(e, 0) / 1500)) * s;
+        }
         if (this.lakeType[k]) y = Math.min(y, T.landLift * 0.6 + hl * 0.9);
+        if (this.water && this.water.carve[k] > 0 && !this.lakeType[k]) y = Math.max(0.06, y - this.water.carve[k] * (S.water?.valleys ?? 1) * s);   // --- water agent --- river valleys
         if (gw > 0 && gd > 0 && T.lineStyle !== "soft") {
           // carved grooves between territories (deeper on state lines), with a bevelled lip
           const gr = 1 - smooth(0, gw * 0.7, Math.abs(rk[k])), gs = 1 - smooth(0, gw * 0.9, bk[k]);
@@ -388,6 +458,7 @@ export class Terrain {
     const soft = Math.max(0.005, Bs.softness);
     const st = (a, x) => smooth(a - soft, a + soft, x);
     const urban = this._urbanField();
+    const gd = Bs.grassDowns ?? 1;
     for (let k = 0; k < this.N; k++) {
       const o = k * NB;
       for (let c = 0; c < NB; c++) W[o + c] = 0;
@@ -414,6 +485,12 @@ export class Terrain {
       W[o + B.alpine] = a * (1 - u);
       W[o + B.coast] = cst * (1 - a) * (1 - u);
       W[o + B.urban] = u;
+      // Mitchell grass downs (Barkly Tableland, central-west QLD): open, near-treeless gold-grey grassland
+      const dn = gd > 0 ? downsAt(this.lon[k], lat, this.noise2[k]) * gd : 0;
+      if (dn > 0) {
+        const mv = (W[o + B.bush] + W[o + B.tropical] + W[o + B.farm]) * dn;
+        W[o + B.bush] *= 1 - dn; W[o + B.tropical] *= 1 - dn; W[o + B.farm] *= 1 - dn; W[o + B.scrub] += mv;
+      }
     }
   }
 
@@ -499,6 +576,12 @@ export class Terrain {
         b = col.salt.b * (1 - mud * 0.35) + (0.64 - col.salt.b) * pink;
       }
       else if (this.lakeType[k] === 2) { r = col.fresh.r; g = col.fresh.g; b = col.fresh.b; }
+      // --- water agent --- green riparian band along the main rivers (river red gum flats)
+      if (this.water && this.water.tint[k] > 0 && !this.lakeType[k]) {
+        const q = Math.min(1, this.water.tint[k] * (S.water?.riparian ?? 0.6)), rc = this.water.col.set(S.water?.riparianColour || "#6f8a55");
+        r += (rc.r - r) * q; g += (rc.g - g) * q; b += (rc.b - b) * q;
+      }
+      // --- end water agent ---
       // state tint: whole-state wash + band along borders
       const sc = stateCols[G.state[k] - 1];
       if (sc) {

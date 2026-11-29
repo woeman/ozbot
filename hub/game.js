@@ -2,11 +2,16 @@
 // runs under node for tests. The screen (hub/ui/) only reads from here and calls these methods.
 import { SharedEconomy, SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES } from "../vendor/ozbot-economy.mjs";
 import { Farm, FARM_SITE, farmEconomy } from "./farm/farm.js";
+import { Mountain, MOUNTAIN_SITE } from "./mountain/mountain.js";
+import { Station, STATION_SITE, stationEconomy } from "./station/station.js";
 
+import { ShockEngine, DIFFICULTY, PROGRAMS } from "./shocks/engine.js";
+import { Managers } from "./shocks/managers.js";
+import { commentary } from "./observe/commentary.js";
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
 
 export const SAVE_VERSION = 1;
-export { SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES };
+export { SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES, DIFFICULTY, PROGRAMS };
 
 /**
  * The Treasurer's levers on the hub. `key` is the engine's policy key; the hub shows `scale * value`
@@ -20,7 +25,8 @@ export const LEVERS = [
 ];
 const LEVER = Object.fromEntries(LEVERS.map((l) => [l.key, l]));
 
-/** A few events the player can set off from the hub until the shock roller is built (milestone 5). */
+/** The old test-event ids (before the shock roller). triggerEvent() still takes them. */
+const LEGACY_EVENT = { floods: "flood", bushfires: "bushfire", global_financial_crisis: "gfc" };
 export const TEST_EVENTS = [
   { id: "drought", label: "Drought", supply: true },
   { id: "floods", label: "Floods", supply: true },
@@ -38,7 +44,7 @@ const round = (x, step) => Math.round(x / step) * step;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export class HubGame {
-  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle } or { save } */
+  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle, difficulty, events (false = no random events) } or { save }; either with mountainEngine: { api, ctx } */
   constructor(opts = {}) {
     if (opts.save) {
       if (opts.save.v !== SAVE_VERSION) throw new Error("This save is from a different version of the hub.");
@@ -55,9 +61,22 @@ export class HubGame {
     }
     if (!this.market) { this.market = newMarket(this.snap); this.market.values = valuesOf(this.snap, this.market); }
     this.lastNews = [];
+    // Shocks (milestone 5): the roller, the stand-in managers for the unconnected businesses, and the
+    // explainer's memory. A save from before milestone 5 has none of them and starts them fresh.
+    const sv = opts.save || {};
+    this.shocks = new ShockEngine(this.seed, sv.shocks, { difficulty: opts.difficulty, on: opts.events !== false });
+    this.managers = new Managers(sv.managers);
+    this.notes = sv.notes || {};
     // Kurrajong Downs. A save from before the farm was connected has none, and gets a fresh one.
     this.farm = new Farm(this.seed, opts.save && opts.save.farm);
     this.farm.ensure(this._farmEconomy());
+    // Mountainside. Its engine is loaded separately (hub/mountain/load.js) and may arrive after the game starts.
+    this.mountain = new Mountain(this.seed, opts.save && opts.save.mountain);
+    this.mountainFailed = false;
+    if (opts.mountainEngine) this.attachMountain(opts.mountainEngine);
+    // Bullwaddy Station, the same way.
+    this.station = new Station(this.seed, opts.save && opts.save.station);
+    this.station.ensure(this._stationEconomy());
   }
 
   // ------------------------------------------------------------------ reading
@@ -86,7 +105,7 @@ export class HubGame {
   }
 
   // ------------------------------------------------------------------ seats
-  setSeat(seat, mode) { this.eco.setSeat(seat, mode); this._refresh(); }
+  setSeat(seat, mode) { this.eco.setSeat(seat, mode); if (mode === "auto") this.shocks.resolveAuto(this.eco); this._refresh(); }
   setRbaStance(s) { this.eco.setRbaStance(s); this._refresh(); }
   setTreasurerStyle(s) { this.eco.setTreasurerStyle(s); this._refresh(); }
 
@@ -96,6 +115,12 @@ export class HubGame {
    */
   gate() {
     const next = this.snap.calendar.next, seats = this.snap.seats;
+    // a shock has landed and a seat you hold has a response card to play
+    for (const seat of ["treasurer", "rba"]) {
+      if (seats[seat] !== "player") continue;
+      const p = this.shocks.pendingFor(seat)[0];
+      if (p) return { seat, date: next.date, shock: p.key, title: p.rec.title };
+    }
     if (seats.rba === "player" && next.rbaMeeting && seats.pendingCash === null) return { seat: "rba", date: next.date };
     if (seats.treasurer === "player" && next.budget && this.budgetDone !== next.date) return { seat: "treasurer", date: next.date };
     return null;
@@ -149,12 +174,35 @@ export class HubGame {
   passBudget() { if (this.snap.calendar.next.budget) this.budgetDone = this.snap.calendar.next.date; }
 
   // ------------------------------------------------------------------ world
-  triggerEvent(id) {
-    const ev = TEST_EVENTS.find((e) => e.id === id); if (!ev) throw new Error("Unknown event: " + id);
-    const rec = this.eco.injectShock({ id, supply: !!ev.supply });
+  /** Fire a shock by hand (the Sandbox console, class demos, tests). tier and placeId are optional. */
+  triggerEvent(id, tier = null, placeId = null) {
+    const rec = this.shocks.fire(this.eco, LEGACY_EVENT[id] || id, tier, placeId);
     this._refresh();
     return rec;
   }
+  /** Response cards waiting on a seat you hold: [{ key, seat, rec, why, chain, cards, advice }]. */
+  decisions(seat) {
+    const gdp = this.eco.ms.shown.nominalGDP || 2900;
+    return this.shocks.pendingFor(seat).map((p) => {
+      const scale = p.rec.tier === "severe" ? 1.5 : 1;
+      const cards = p.cards.map((c) => ({ ...c, months: c.budget?.months ?? 0, costBn: c.budget ? ((c.budget.pa || 0) + (c.budget.ta || 0)) * scale * gdp : 0 }));
+      return { ...p, cards, advice: this.shocks.aiChoice(this.eco, p, p.rec) };
+    });
+  }
+  /** Play a response card. */
+  respond(key, seat, cardId) { const r = this.shocks.respond(this.eco, key, seat, cardId, "player"); this._refresh(); return r; }
+  setProgram(id, on) { this.shocks.setProgram(this.eco, id, on); this._refresh(); }
+  /** Shocks under way, newest first, for the events list: { key, title, icon, tone, tier, place, stage, monthsLeft, lon, lat, resp }. */
+  events() {
+    const m = this.snap.month;
+    return this.shocks.active.map((r) => ({ key: r.key, id: r.id, title: r.title, icon: r.icon, tone: r.tone, tier: r.tier, place: r.place, state: r.state, lon: r.lon, lat: r.lat,
+      stage: this.shocks.stageOf(r, m), monthsLeft: Math.max(0, r.startM + r.months - m), startM: r.startM, resp: r.resp, sites: r.sites })).reverse();
+  }
+  /** What the map should draw this month (hub/fx/). */
+  visuals() { return this.shocks.visuals(this.snap.month); }
+  outlook() { return this.shocks.outlook(this.eco); }
+  /** The stand-in manager's view of a business that is not connected yet, or null. */
+  manager(id) { return this.managers.view(id); }
 
   // ------------------------------------------------------------------ clock
   /** Advance one month. Returns { blocked } when a seat still owes a decision, else { snap, news }. */
@@ -162,11 +210,21 @@ export class HubGame {
     const g = this.gate();
     if (g) return { blocked: g };
     if (this.farm.mode === "player" && !this.farm.played) return { blocked: { seat: "farm", date: this.snap.date } };
+    if (this.mountain.mode === "player" && !this.mountain.played) return { blocked: { seat: "mountain", date: this.snap.date } };
+    if (this.station.mode === "player" && !this.station.played) return { blocked: { seat: "station", date: this.snap.date } };
     const from = this.snap.month;
     this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
+    this._mountainMonth(); // and so does the developer at Jindabyne
+    this._stationMonth(); // and the station on the Barkly
+    this.shocks.month(this.eco); // the world rolls its dice for the month about to be played
+    this.managers.month(this.eco, this.shocks); // and the stand-in managers of the unconnected businesses react and report
     this.snap = this.eco.advanceMonth();
     this.farm.ensure(this._farmEconomy());
+    this.mountain.ensure(this._mountainSnap());
+    this.station.ensure(this._stationEconomy());
     this.market = stepMarket(this.market, this.snap, this.seed);
+    this.lastNews = this.eco.newsSince(from + 1);
+    for (const n of commentary(this)) this.eco._news(n, this.snap.month); // the explainer's lines join the same log
     this.lastNews = this.eco.newsSince(from + 1);
     return { snap: this.snap, news: this.lastNews };
   }
@@ -205,6 +263,7 @@ export class HubGame {
     const f = this.farm, E = this._farmEconomy(), g = this.gate();
     if (f.failed) return { ok: false, reason: "The farm is in the receivers' hands. New owners take over next March." };
     if (f.waiting(E)) return { ok: false, reason: `The farm's first month is March. The clock on the map is still at ${this.dateLabel}, so run it forward first.` };
+    if (g && g.shock) return { ok: false, reason: `${g.title} needs a decision from you as ${g.seat === "rba" ? "Governor" : "Treasurer"}. Go back to the map and choose your response first.` };
     if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
     return { ok: true, economy: E };
   }
@@ -220,9 +279,81 @@ export class HubGame {
     return this.step();
   }
 
+  // ------------------------------------------------------------------ Mountainside
+  _mountainSnap() { return this.eco.snapshot(MOUNTAIN_SITE); }
+  _mountainMonth() {
+    const snap = this._mountainSnap(), m = this.mountain;
+    const out = m.mode === "player" ? m.playedMonth(snap) : m.autoMonth(snap);
+    if (out) this.eco.submitReport(MOUNTAIN_SITE, out);
+  }
+  /** The engine has loaded (see hub/mountain/load.js). Months that passed without it are caught up. */
+  attachMountain(engine) { this.mountain.attach(engine.api, engine.ctx, this._mountainSnap()); }
+  /** What the Jindabyne panel shows: the company's position now, last month's report, and whether it can be played. */
+  mountainView() {
+    const m = this.mountain;
+    return { status: m.status(), report: m.report, ready: m.ready && m.open, mode: m.mode, generation: m.generation, failedToLoad: this.mountainFailed };
+  }
+  /** The player sits down in Jindabyne. Returns the company to hand to the game page. */
+  mountainOpen() { this.mountain.mode = "player"; this.mountain.played = null; return this.mountain.state(); }
+  /** The player gets up. The manager takes over again, from the day the player left. */
+  mountainClose() { this.mountain.mode = "auto"; this.mountain.played = null; }
+  /** The game page has reached the end of a month. Says yes with the month's economy, or why not yet. */
+  mountainMonthRequest() {
+    const g = this.gate();
+    if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
+    return { ok: true, economy: this.mountain.api.readEconomy(this._mountainSnap()) };
+  }
+  /** The player is leaving part-way through a month. Keep the company as it stands. */
+  mountainState(state) { this.mountain.adopt(state, this.snap.date); }
+  /** The game page finished the month. The whole country moves on a month with it. */
+  mountainMonthDone(state, report) {
+    const date = this.snap.date;
+    if (!report || report.date !== date) throw new Error(`Mountainside reported ${report && report.date}, but the map is at ${date}.`);
+    const [y, m] = date.split("-").map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    this.mountain.adopt(state, next);
+    this.mountain.played = report;
+    return this.step();
+  }
+
+  // ------------------------------------------------------------------ Bullwaddy Station
+  _stationEconomy() { return stationEconomy(this.eco, this.snap); }
+  _stationMonth() {
+    const E = this._stationEconomy(), s = this.station;
+    const out = s.mode === "player" ? s.playedMonth(E) : s.autoMonth(E);
+    if (out) this.eco.submitReport(STATION_SITE, out);
+  }
+  /** What the station panel shows: its position now, last month's report, and whether it can be played. */
+  stationView() {
+    const s = this.station, E = this._stationEconomy();
+    return { status: s.status(), report: s.report, failed: s.failed, waiting: s.waiting(E), mode: s.mode, generation: s.generation };
+  }
+  /** The player sits down at the station. Returns the station to hand to the game page. */
+  stationOpen() { this.station.mode = "player"; this.station.played = null; return this.station.serialize().state; }
+  /** The player gets up. The manager takes over again from next month. */
+  stationClose() { this.station.mode = "auto"; this.station.played = null; }
+  /** The player pressed "Finish the month" on the station. Says yes with the month's economy, or why not yet. */
+  stationMonthRequest() {
+    const s = this.station, E = this._stationEconomy(), g = this.gate();
+    if (s.failed) return { ok: false, reason: "The station is in the receivers' hands. New owners take over next March." };
+    if (s.waiting(E)) return { ok: false, reason: `The station's first month is March. The clock on the map is still at ${this.dateLabel}, so run it forward first.` };
+    if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
+    return { ok: true, economy: E };
+  }
+  /** The station page changed something mid-month (a muster plan, a sale). Keep the latest copy. */
+  stationState(state) { this.station.adopt(state, this.station.game.nextDate); }
+  /** The station page finished the month. The whole country moves on a month with it. */
+  stationMonthDone(state, report) {
+    const E = this._stationEconomy();
+    if (!report || report.date !== E.date) throw new Error(`The station reported ${report && report.date}, but the map is at ${E.date}.`);
+    const [y, m] = E.date.split("-").map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    this.station.adopt(state, next);
+    this.station.played = report;
+    return this.step();
+  }
+
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize() }; }
-  static load(save) { return new HubGame({ save }); }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize(), station: this.station.serialize(), shocks: this.shocks.serialize(), managers: this.managers.serialize(), notes: this.notes }; }
+  static load(save, opts = {}) { return new HubGame({ ...opts, save }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }
 }

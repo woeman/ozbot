@@ -4,6 +4,36 @@ import { B } from "./terrain.js";
 import { fbm, mulberry, toXZ } from "./geo.js";
 import { makeFading, makeFadingDepth, chunkedInstances } from "./fade.js";
 import { PEAK_CLEAR } from "./landmarks2.js";   // --- landmarks agent ---
+import { sp, smerge, seasonMaterial, seasonChunks } from "./season.js";   // --- flora agent ---
+import { vineyardWeight } from "./vineyards.js";                        // --- flora agent ---
+import { floraItems } from "./flora.js";                                // --- flora agent ---
+import { agRegion } from "./season.js";                                 // --- flora agent ---
+import { cropCover } from "./crops.js";                                  // --- crops agent ---
+
+// --- flora agent ---
+// Forest canopy LODs. A clump = five crowns merged into one instance (one instance reads as a patch of forest), used
+// close in; a tuft = seven cheap low crowns over a wider footprint, which takes over at mid zoom and grows with
+// distance so the forests still read as bumpy canopy from the whole-continent view.
+export function canopyClumpGeo() {
+  const rnd = mulberry(71), parts = [];
+  const pos = [[0, 0], [0.62, 0.18], [-0.5, 0.42], [-0.2, -0.6], [0.42, -0.5]];
+  pos.forEach(([x, z], i) => {
+    const r = 0.36 + rnd() * 0.1, h = 0.72 + rnd() * 0.25;
+    parts.push(sp(new THREE.IcosahedronGeometry(r, 0).scale(1.15, 0.72, 1.1).rotateY(rnd() * 3).translate(x, h, z), ["#ffffff", "#eef0ea", "#e2e6dc", "#f6f4ee", "#e8ebe2"][i], -2));
+    if (i < 3) parts.push(sp(new THREE.CylinderGeometry(0.035, 0.06, h, 3, 1, true).translate(x, h / 2 - 0.02, z), "#d9cfc0", -1));
+  });
+  return smerge(parts);
+}
+export function canopyTuftGeo() {
+  const rnd = mulberry(72), parts = [];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * 6.28 + rnd() * 0.5, d = i === 0 ? 0 : 0.55 + rnd() * 0.3, r = 0.3 + rnd() * 0.12;
+    const g = new THREE.OctahedronGeometry(r, 0).scale(1.2, 0.85, 1.2).rotateY(rnd() * 2).translate(Math.cos(a) * d, r * 0.7, Math.sin(a) * d);
+    parts.push(sp(g, ["#ffffff", "#e8ece2", "#dfe4d8", "#f2f2ea"][i % 4], -2));
+  }
+  return smerge(parts);
+}
+// --- end flora agent ---
 
 function paint(geo, hex, tint) {
   geo = geo.index ? geo.toNonIndexed() : geo;
@@ -78,6 +108,24 @@ export class Props {
     this.rockDepth = makeFadingDepth(this.rockFade);
     this.geos = { gum: gumTreeGeo(), trop: tropicalTreeGeo(), shrub: shrubGeo(), rock: rockGeo(), peak: peakGeo() };
     this.sets = [];
+    // --- flora agent ---
+    this.canopyFade = { value: new THREE.Vector4(330, 650, 0, 0) };
+    this.tuftFade = { value: new THREE.Vector4(4500, 6500, 420, 650) };
+    this.noGrow = { value: new THREE.Vector2(0, 1) };
+    this.tuftGrow = { value: new THREE.Vector2(700, 2.5) };
+    const cm = seasonMaterial(this.canopyFade, this.noGrow, "canopy"), tm = seasonMaterial(this.tuftFade, this.tuftGrow, "tuft");
+    this.canopyMat = cm.mat; this.canopyDepth = cm.depth; this.tuftMat = tm.mat; this.tuftDepth = tm.depth;
+    this.geos.clump = canopyClumpGeo(); this.geos.tuft = canopyTuftGeo();
+    // the single trees and shrubs go through the same instancer so far chunks can thin out (aTint -> slot -2 / -1)
+    this.treeFade4 = { value: new THREE.Vector4(450, 900, 0, 0) };
+    const tm2 = seasonMaterial(this.treeFade4, this.noGrow, "trees"); this.treeSMat = tm2.mat; this.treeSDepth = tm2.depth;
+    this.geosS = {};
+    for (const k of ["gum", "trop", "shrub"]) {
+      const g = this.geos[k].clone(), t = g.attributes.aTint, sl = new Float32Array(t.count);
+      for (let i = 0; i < t.count; i++) sl[i] = t.getX(i) > 0.5 ? 10 : -1;   // crowns are bloom parts (no bloom unless the instance has a season)
+      g.deleteAttribute("aTint"); g.setAttribute("aSlot", new THREE.BufferAttribute(sl, 1)); this.geosS[k] = g;
+    }
+    // --- end flora agent ---
   }
 
   rebuild(S, month) {
@@ -98,7 +146,7 @@ export class Props {
       const o = k * nb;
       const cl = clump > 0 ? Math.max(0, Math.min(1, 0.5 + (fbm(T.lon[k] * 2.1 + 9, T.lat[k] * 2.1, 3) * 1.8) * clump + (1 - clump) * 0.5)) : 1;
       const snow = G.elev[k] > S.biomes.alpineStartM + 350 ? 0.2 : 1;
-      const g = (W[o + B.bush] * 1.0 + W[o + B.farm] * 0.06 + W[o + B.alpine] * 0.55 * snow + W[o + B.coast] * 0.08 + W[o + B.scrub] * 0.05) * (0.25 + 0.75 * cl);
+      const g = (W[o + B.bush] * ((Tr.canopy ?? 0) > 0 ? 0.6 : 1.0) /* flora agent: canopy clumps fill the forest */ + W[o + B.farm] * 0.06 + W[o + B.alpine] * 0.55 * snow + W[o + B.coast] * 0.08 + W[o + B.scrub] * 0.05) * (0.25 + 0.75 * cl);
       const t = W[o + B.tropical] * (0.25 + 0.75 * cl) * (0.35 + 0.65 * G.rain[k] / 255);
       const s = W[o + B.scrub] * 0.45 + W[o + B.desert] * 0.16 + W[o + B.tropical] * 0.08;
       dens.gum[k] = g; dens.trop[k] = t; dens.shrub[k] = s;
@@ -113,6 +161,9 @@ export class Props {
     };
     const dx = Math.abs(T.dx), dz = Math.abs(T.dz);
     const base = { gum: 2.6, trop: 2.4, shrub: 1.4 };
+    // --- flora agent --- clearings: towns and wine regions keep their ground open
+    const clr = this.clearing = this._clearing(S);
+    // --- end flora agent ---
     for (let k = 0; k < N; k++) {
       for (const kind of ["gum", "trop", "shrub"]) {
         let expected = dens[kind][k] * perUnit;
@@ -120,8 +171,8 @@ export class Props {
           if (rnd() < Math.min(1, expected)) {
             const x = T.X[k] + (rnd() - 0.5) * dx, z = T.Z[k] + (rnd() - 0.5) * dz;
             const y = T.heightAt(x, z);
-            if (y > 0.05) {
-              const sc = base[kind] * Tr.scale * (0.65 + rnd() * 0.7);
+            if (y > 0.05 && !(kind !== "shrub" && (W[k * nb + B.urban] > 0.25 || (clr(x, z) && (rnd() < 0.85 || cropCover(T, S, x, z)))))) {   // flora agent: clearings, none in the suburbs
+              const sc = base[kind] * Tr.scale * (0.65 + rnd() * 0.7) * (kind === "shrub" ? 1 : cropCover(T, S, x, z, 5) ? (Tr.nearCropScale ?? 0.5) : 1 - (1 - (Tr.nearCropScale ?? 0.5)) * Math.min(1, Math.max(W[k * nb + B.farm] * 1.5, agRegion(T.lon[k], T.lat[k]))));   // smaller shade trees beside crop fields
               const pal = cols[kind];
               const c = pal[Math.floor(rnd() * pal.length)].clone().multiplyScalar(0.85 + rnd() * 0.3);
               kinds[kind].push({ x, y: y - 0.05, z, sx: sc, sy: sc * (0.85 + rnd() * 0.35), sz: sc, rot: rnd() * 6.28, color: c });
@@ -230,11 +281,69 @@ export class Props {
       const keep = [[148.29, -35.61], [150.31, -33.73], [149.1245, -35.3081], [153.11, -30.30], ...PEAK_CLEAR].map(([lo, la]) => toXZ(lo, la));
       kinds.peak = kinds.peak.filter((q) => keep.every(([x, z]) => Math.hypot(q.x - x, q.z - z) > q.sx * 1.1 + 9));
     }
+    // and off the wine regions, so the vineyards stay visible
+    if (S.vineyards?.enabled !== false) kinds.peak = kinds.peak.filter((q) => vineyardWeight(q.x, q.z) < 0.05);
+    kinds.peak = kinds.peak.filter((q) => !cropCover(T, S, q.x, q.z, q.sx * 0.8));   // --- crops agent --- and off the planted crop cells
     this.peakItems = kinds.peak;
     // --- end landmarks agent ---
-    this.counts = { gum: kinds.gum.length, tropical: kinds.trop.length, shrub: kinds.shrub.length, rock: kinds.rock.length, peaks: kinds.peak.length };
-    for (const kind of ["gum", "trop", "shrub"]) {
-      if (kinds[kind].length) this.sets.push(chunkedInstances(this.group, this.geos[kind], this.treeMat, this.treeDepth, kinds[kind], this.treeFade));
+    // --- flora agent --- dense canopy: clumps close in, tufts at mid zoom
+    const canopy = [], tufts = [], Fq = Tr.canopy ?? 0, Ft = Tr.tufts ?? 0;
+    this.canopyFade.value.set(Tr.canopyFadeStartKm ?? 330, Tr.canopyFadeEndKm ?? 650, 0, 0);
+    this.tuftFade.value.set(Tr.tuftFadeOutKm ?? 4500, (Tr.tuftFadeOutKm ?? 4500) * 1.45, Tr.tuftFadeInKm ?? 420, (Tr.tuftFadeInKm ?? 420) * 1.55);
+    this.tuftGrow.value.set(Tr.tuftGrowth > 0 ? 700 : 0, 1 + (Tr.tuftGrowth ?? 0));
+    if (Fq > 0 || Ft > 0) {
+      const fd = new Float32Array(N); let fsum = 0, tsum = 0;
+      for (let k = 0; k < N; k++) {
+        if (G.mask[k] < 190 || T.lakeType[k]) continue;
+        const o = k * nb, rain = G.rain[k] / 255;
+        const snow = G.elev[k] > S.biomes.alpineStartM + 350 ? 0.15 : 1;
+        const wet = Math.min(1, Math.max(0, (rain - 0.5) / 0.3));
+        let f = W[o + B.bush] + W[o + B.alpine] * 0.6 * snow + W[o + B.tropical] * wet * 0.9 + W[o + B.coast] * 0.15;
+        f *= Math.max(0, 1 - W[o + B.farm] * 1.6 - W[o + B.urban] * 3 - W[o + B.desert] * 2) * (1 - 0.85 * agRegion(T.lon[k], T.lat[k]));
+        // natural gaps and edges: grassy flats, burnt country, ridgetop heath
+        const gap = fbm(T.lon[k] * 3.3 + 40, T.lat[k] * 3.3 - 12, 3);
+        f *= Math.min(1, Math.max(0, (gap + 0.42) / 0.3));
+        fd[k] = f; fsum += f; if (f > 0.4) tsum += f;
+      }
+      const cPer = Math.min(1.75 * Fq, (Tr.canopyMax ?? 70000) / Math.max(1, fsum));
+      const tPer = Math.min(0.45 * Ft, (Tr.tuftMax ?? 14000) / Math.max(1, tsum));
+      const tcol = (k, o) => (W[o + B.tropical] > W[o + B.bush] ? cols.trop : cols.gum);
+      for (let k = 0; k < N; k++) {
+        const f = fd[k]; if (f <= 0) continue;
+        const o = k * nb, pal = tcol(k, o), alp = W[o + B.alpine];
+        let e = f * cPer;
+        while (e > 0) {
+          if (rnd() < Math.min(1, e)) {
+            const x = T.X[k] + (rnd() - 0.5) * dx, z = T.Z[k] + (rnd() - 0.5) * dz, y = T.heightAt(x, z);
+            if (y > 0.1 && !clr(x, z)) {
+              const sc = 2.85 * Tr.scale * (0.8 + rnd() * 0.38) * (cropCover(T, S, x, z, 5) ? (Tr.nearCropScale ?? 0.5) : 1 - (1 - (Tr.nearCropScale ?? 0.5)) * 0.8 * agRegion(T.lon[k], T.lat[k]));
+              const c = pal[Math.floor(rnd() * pal.length)].clone().lerp(new THREE.Color("#6f7f5f"), alp * 0.5).multiplyScalar(0.82 + rnd() * 0.26);
+              canopy.push({ x, y: y - 0.08, z, sx: sc, sy: sc * (0.85 + rnd() * 0.3), sz: sc, rot: rnd() * 6.28, color: c });
+            }
+          }
+          e -= 1;
+        }
+        if (f > 0.4 && rnd() < f * tPer) {
+          const x = T.X[k] + (rnd() - 0.5) * dx, z = T.Z[k] + (rnd() - 0.5) * dz, y = T.heightAt(x, z);
+          if (y > 0.1 && !clr(x, z)) {
+            const sc = 4.2 * Tr.scale * (0.8 + rnd() * 0.4);
+            tufts.push({ x, y: y - 0.1, z, sx: sc, sy: sc * (0.8 + rnd() * 0.3), sz: sc, rot: rnd() * 6.28, color: pal[Math.floor(rnd() * pal.length)].clone().lerp(new THREE.Color(S.palette.bush), 0.35).multiplyScalar(0.92 + rnd() * 0.16) });
+          }
+        }
+      }
+      const th = Tr.farThin ?? 0.3;
+      if (canopy.length && Fq > 0) this.sets.push(seasonChunks(this.group, this.geos.clump, this.canopyMat, this.canopyDepth, canopy, this.canopyFade, 450, true, th));
+      if (tufts.length && Ft > 0) this.sets.push(seasonChunks(this.group, this.geos.tuft, this.tuftMat, this.tuftDepth, tufts, this.tuftFade, 1100, false, Math.max(th, 0.6)));
+    }
+    // --- end flora agent ---
+    this.counts = { canopy: canopy.length, tufts: tufts.length, /* flora agent */ gum: kinds.gum.length, tropical: kinds.trop.length, shrub: kinds.shrub.length, rock: kinds.rock.length, peaks: kinds.peak.length };
+    // --- flora agent --- flowering trees and shrubs ride in the same instanced sets (no extra draw calls)
+    this.flora = floraItems(T, S, clr);
+    for (const it of this.flora.trees) kinds.gum.push(it);
+    for (const it of this.flora.shrubs) kinds.shrub.push(it);
+    // --- end flora agent ---
+    for (const kind of ["gum", "trop", "shrub"]) {   // flora agent: thinning instancer
+      if (kinds[kind].length) this.sets.push(seasonChunks(this.group, this.geosS[kind], this.treeSMat, this.treeSDepth, kinds[kind], this.treeFade4, 600, kind !== "shrub", S.trees.farThin ?? 0.3));
     }
     if (kinds.peak.length) {
       const pf = { value: new THREE.Vector2(1e5, 2e5) };
@@ -245,5 +354,21 @@ export class Props {
     if (kinds.rock.length) this.sets.push(chunkedInstances(this.group, this.geos.rock, this.rockMat, this.rockDepth, kinds.rock, this.rockFade));
   }
 
-  update(camPos) { for (const s of this.sets) s.update(camPos); }
+  // --- flora agent --- true where forest should stay clear: towns (by size) and the wine regions
+  _clearing(S) {
+    const sc = S.cities?.scale ?? 1;
+    const R = { metropolis: 30, capital: 17, city: 7, town: 3.6 };
+    const towns = (this.T.G.places || []).map((p) => { const [x, z] = toXZ(p.lon, p.lat); return [x, z, (R[p.tier] || 3) * sc]; });
+    const cell = 40, grid = new Map();
+    for (const t of towns) { const gx = Math.floor(t[0] / cell), gz = Math.floor(t[1] / cell); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const kk = gx + a + "," + (gz + b); if (!grid.has(kk)) grid.set(kk, []); grid.get(kk).push(t); } }
+    const vOn = S.vineyards?.enabled;
+    return (x, z) => {
+      const l = grid.get(Math.floor(x / cell) + "," + Math.floor(z / cell));
+      if (l) for (const [tx, tz, r] of l) if ((x - tx) ** 2 + (z - tz) ** 2 < r * r) return true;
+      if (cropCover(this.T, S, x, z)) return true;   // --- crops agent --- forest stays off the planted crop cells
+      return vOn ? vineyardWeight(x, z) > 0.05 : false;
+    };
+  }
+  // --- end flora agent ---
+  update(camPos) { const f = this.treeFade.value; this.treeFade4.value.set(f.x, f.y, 0, 0); for (const s of this.sets) s.update(camPos); }   // flora agent: sync the tree fade
 }
