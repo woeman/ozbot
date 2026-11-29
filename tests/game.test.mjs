@@ -139,3 +139,40 @@ test("each site reads its own slice of the economy", () => {
   assert.ok("ironOre" in g.site("mine").commodity);
   assert.ok(g.comingUp()[0].inMonths >= 1);
 });
+
+// ---------------------------------------------------------------- the market strip
+import { tickPath, TICKERS, TRADING_DAYS } from "../hub/markets.js";
+
+test("a daily path starts near last month, lands exactly on this month, and repeats for a seed", () => {
+  const a = tickPath(0.68, 0.70, { vol: 0.0045, seed: 5 }), b = tickPath(0.68, 0.70, { vol: 0.0045, seed: 5 }), c = tickPath(0.68, 0.70, { vol: 0.0045, seed: 6 });
+  assert.equal(a.length, TRADING_DAYS);
+  assert.equal(a[a.length - 1], 0.70);
+  assert.deepEqual(a, b);
+  assert.notDeepEqual(a, c);
+  assert.ok(a.every((v) => v > 0.6 && v < 0.78));
+  const j = tickPath(100, 90, { vol: 0.001, seed: 1, jumpDay: 2 });
+  assert.ok(j[1] > 98 && j[2] < 93, "most of the move lands on the event day");
+});
+
+test("the strip's month-end values are the economy's own, and the share index is saved", () => {
+  const g = new HubGame({ seed: 4 });
+  runTo(g, 8);
+  const m = Object.fromEntries(g.markets().map((t) => [t.key, t]));
+  assert.equal(m.aud.to, g.snap.national.aud);
+  assert.equal(m.bond.to, g.snap.national.bondYield);
+  assert.equal(m.ironOre.to, g.snap.commodity.ironOre);
+  assert.equal(m.aud.path.at(-1), m.aud.to);
+  assert.equal(g.markets().length, TICKERS.length);
+  assert.ok(m.shares.to > 600 && m.shares.to < 1600);
+  const h = HubGame.load(JSON.parse(JSON.stringify(g.serialize())));
+  assert.equal(h.market.shares, g.market.shares);
+  runTo(g, 1); runTo(h, 1);
+  assert.equal(h.market.shares, g.market.shares);
+});
+
+test("a rate rise hits the share index and a financial crisis hits it harder", () => {
+  const base = new HubGame({ seed: 8 }), crisis = new HubGame({ seed: 8 });
+  crisis.triggerEvent("global_financial_crisis");
+  runTo(base, 6); runTo(crisis, 6);
+  assert.ok(crisis.market.shares < base.market.shares * 0.97, `${crisis.market.shares} vs ${base.market.shares}`);
+});

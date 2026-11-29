@@ -15,6 +15,8 @@ Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no se
   the Governor before each of the eight Board meetings a year, the Treasurer before the May Budget.
 - Click a number on the top bar for its chart, the news line for the full news, and a map marker for
   what that business faces this month.
+- The **Markets** strip under the top bar trades through each month a day at a time. Month-end values are the
+  economy's own; the daily moves between them and the share index are illustrative (see `hub/markets.js`).
 - **Map, Jobs, Growth, Housing, Rain** at the bottom right tint the states by that number.
 - **Events** sets off a drought, a cyclone, a Chinese property slump and so on, for testing.
 - The game saves itself in the browser every quarter. The menu saves to and loads from a file.
