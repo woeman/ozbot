@@ -51,6 +51,12 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.match(await text("#side"), /Tom Price/);
   assert.match(await text("#side"), /Iron ore price/);
   await shot("04-site-mine");
+  // the farm is connected: its own figures, and a way in
+  await page.evaluate(() => window.oz.selectSite(window.oz.G.sites.find((s) => s.id === "kurrajong")));
+  assert.match(await text("#side"), /The farm today/i);
+  assert.match(await text("#side"), /Net worth\s*\$\d/);
+  assert.ok(await page.locator("#playFarm").isEnabled(), "Play the farm is offered");
+  await shot("07-site-farm");
   await page.locator("#ticker").click();
   assert.match(await text("#side"), /Budget: government spending up 1\.0% of GDP/);
   await page.locator(".ind", { hasText: "Inflation" }).click();
