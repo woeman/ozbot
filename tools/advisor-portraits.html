@@ -1,0 +1,9 @@
+<!doctype html>
+<!-- Used by tools/build-advisor-portraits.cjs: one adviser on a bare stage, for the still portraits. -->
+<body style="margin:0;background:transparent"><canvas id="cv" style="width:250px;height:290px;display:block"></canvas>
+<script src="../dist/advisors-3d.js"></script>
+<script>
+const stage = OZ_ADVISOR_STAGE.createStage(document.getElementById("cv"), { base: "../hub/advisors/models/", reducedMotion: false });
+window.showWho = async (id) => { await stage.show(id, "idle"); await new Promise((r) => setTimeout(r, 1500)); };
+window.ready = true;
+</script>
