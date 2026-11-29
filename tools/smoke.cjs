@@ -7,6 +7,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   const shots = process.env.SHOTS; if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
+  page.setDefaultTimeout(120000);                 // software rendering is slow
   const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   const shot = async (name) => { if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: path.join(shots, name + ".png") }); } };
   await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new&seed=7");
@@ -16,6 +17,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   // welcome card, then take both seats
   assert.ok(await page.locator("#welcome .card").isVisible(), "welcome card shows");
   await shot("01-welcome");
+  await page.locator("#welcome .setup .seg").first().getByRole("button", { name: "Off" }).click();   // a quiet world for the scripted part
   await page.getByRole("button", { name: /^Both seats/ }).click();
   assert.match(await text("#brand .date"), /January 2027/);
   assert.match(await text("#inds"), /4\.85%/);
@@ -78,6 +80,50 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
   assert.equal(await text("#brand .date"), date, "autosave resumes on the same month");
   assert.ok(await page.locator("#welcome").isHidden());
+
+  // ---- milestone 5: shocks, response cards, map effects, Observe mode
+  await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new&seed=7");
+  await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
+  await page.locator("#welcome .setup .seg").first().getByRole("button", { name: "Off" }).click();
+  await page.getByRole("button", { name: /^Treasurer/ }).click();
+  await page.locator("#eventsBtn").click();
+  assert.match(await text("#events"), /Rare and severe/);
+  await shot("08-shock-console");
+  await page.locator("#events .ev-row", { hasText: "Cyclone" }).getByRole("button", { name: "Sev" }).click();
+  assert.ok(await page.locator("#decision .card").isVisible(), "the Treasurer is asked to respond");
+  assert.match(await text("#decision"), /Cyclone \w+/);
+  assert.match(await text("#decision"), /Treasury advice/);
+  assert.match(await text("#play"), /Decide/);
+  await shot("09-response-card");
+  await page.locator("#decision .dc-card.advised").click();
+  assert.ok(await page.locator("#decision").isHidden());
+  await page.locator("#step").click(); await page.locator("#step").click();
+  assert.match(await text("#seats .rail"), /Cyclone/);
+  assert.ok(await page.evaluate(() => window.hubFx.ready && window.hub.game.visuals().some((v) => v.type === "cyclone")), "the cyclone is on the map");
+  assert.ok(await page.locator("#explain").isVisible(), "the explainer card shows the story");
+  await page.locator("#seats .rail-ev").first().click();
+  assert.match(await text("#side"), /Why it matters/);
+  await shot("10-cyclone-on-map");
+  // the stand-in manager shut the mine
+  await page.evaluate(() => window.oz.selectSite(window.oz.G.sites.find((s) => s.id === "mine")));
+  assert.match(await text("#side"), /The manager's report/);
+  await page.locator("#side .x").click();
+  // a megafire and a great flood for the gallery, then Observe mode
+  await page.evaluate(() => { const g = window.hub.game; g.setSeat("treasurer", "auto"); g.triggerEvent("megafire", "severe"); g.triggerEvent("centuryFlood", "major"); window.hub.step(); window.hub.step(); });
+  await page.evaluate(() => { const v = window.hub.game.visuals().find((x) => x.type === "megafire"); window.hub.sx.lookAt(v.lon, v.lat, 900); });
+  await page.waitForTimeout(shots ? 4000 : 200);
+  await shot("11-megafire");
+  await page.evaluate(() => { const v = window.hub.game.visuals().find((x) => x.type === "flood"); if (v) window.hub.sx.lookAt(v.lon, v.lat, 700); });
+  await page.waitForTimeout(shots ? 4000 : 200);
+  await shot("12-flood");
+  await page.evaluate(() => { window.hub.game.shocks.on = true; });
+  await page.locator("#observeBtn").click();
+  assert.match(await text("#observeBtn"), /Observing/);
+  await page.waitForFunction((m) => window.hub.game.month >= m, await page.evaluate(() => window.hub.game.month + 2), { timeout: 60000 });
+  assert.ok(await page.locator("#ticker .tape").isVisible(), "the news tape scrolls in Observe mode");
+  assert.ok(await page.locator("#explain").isVisible());
+  await shot("13-observe");
+  await page.evaluate(() => window.hub.setPlaying(false));
 
   assert.deepEqual(errors, [], "no page errors");
   await browser.close();
