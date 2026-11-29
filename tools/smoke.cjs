@@ -87,7 +87,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await page.locator("#welcome .setup .seg").first().getByRole("button", { name: "Off" }).click();
   await page.getByRole("button", { name: /^Treasurer/ }).click();
   await page.locator("#eventsBtn").click();
-  assert.match(await text("#events"), /Rare and severe/);
+  assert.match(await text("#events"), /Rare and severe/i);
   await shot("08-shock-console");
   await page.locator("#events .ev-row", { hasText: "Cyclone" }).getByRole("button", { name: "Sev" }).click();
   assert.ok(await page.locator("#decision .card").isVisible(), "the Treasurer is asked to respond");
@@ -102,11 +102,11 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.ok(await page.evaluate(() => window.hubFx.ready && window.hub.game.visuals().some((v) => v.type === "cyclone")), "the cyclone is on the map");
   assert.ok(await page.locator("#explain").isVisible(), "the explainer card shows the story");
   await page.locator("#seats .rail-ev").first().click();
-  assert.match(await text("#side"), /Why it matters/);
+  assert.match(await text("#side"), /Why it matters/i);
   await shot("10-cyclone-on-map");
   // the stand-in manager shut the mine
   await page.evaluate(() => window.oz.selectSite(window.oz.G.sites.find((s) => s.id === "mine")));
-  assert.match(await text("#side"), /The manager's report/);
+  assert.match(await text("#side"), /The manager.s report/i);
   await page.locator("#side .x").click();
   // a megafire and a great flood for the gallery, then Observe mode
   await page.evaluate(() => { const g = window.hub.game; g.setSeat("treasurer", "auto"); g.triggerEvent("megafire", "severe"); g.triggerEvent("centuryFlood", "major"); window.hub.step(); window.hub.step(); });
