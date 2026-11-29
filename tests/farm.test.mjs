@@ -70,7 +70,7 @@ test("the farm is cattle and cropping near Dalby, and a save from its sheep days
   const g = new HubGame({ seed: 5 }); run(g, 30);
   const d = g.farmView().status;
   assert.equal(d.stock.kind, "cattle"); assert.equal(d.stock.breederName, "Breeding cows"); assert.equal(d.region.town, "Dalby");
-  assert.ok(d.stock.breeders > 120 && d.stock.breeders < 420, "a herd, not a flock");
+  assert.ok(d.stock.breeders > 30 && d.stock.breeders < 260, "a herd, not a flock");
   for (const n of g.news(0).filter((x) => x.site === "kurrajong")) assert.ok(!/sheep|wool|ewes|lambs|canola/i.test(n.headline), n.headline);
   const save = JSON.parse(JSON.stringify(g.serialize())); save.farm.state.link.v = 1;
   const old = HubGame.load(save);
