@@ -242,3 +242,8 @@ body.clean .hub, body.clean #fps { display: none; }
 }
 @media (max-width: 1100px) { #explain { width: calc(100vw - 300px); left: 274px; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #hubToast, #toast { transition: none; } .chain .step, .tape { animation: none; } }
+
+/* With the advisory team on screen, its dock takes the space under the seats, so the event rail sits beside the seats instead (and steps past the drawer when that is open). */
+body:has(#advisers .adv-dock) #seats .rail { position: absolute; top: 0; left: calc(100% + 12px); width: 250px; }
+body:has(#advisers.drawer-open) #seats .rail { left: calc(100% + 12px + 384px); }
+@media (max-width: 760px) { body:has(#advisers .adv-dock) #seats .rail { position: static; width: auto; } }
