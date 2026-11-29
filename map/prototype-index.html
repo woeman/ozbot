@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OzBot Map Style</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<style>
+  :root { --display: Georgia, serif; --body: "Segoe UI", system-ui, sans-serif; --ink: #fff8ea; --panel: rgba(18, 28, 44, 0.78); --edge: rgba(255, 236, 200, 0.25); --accent: #f2b632; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e2a52; font-family: var(--body); color: var(--ink); }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  #c:active { cursor: grabbing; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(5, 12, 30, 0.45) 100%); }
+  #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .lbl { position: absolute; left: 0; top: 0; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,0.85), 0 0 8px rgba(0,0,0,0.4); will-change: transform; }
+  .lbl-state { font: 600 15px/1 Georgia, serif; letter-spacing: 0.35em; color: rgba(255, 248, 234, 0.92); }
+  .lbl-metro { font: 700 14px/1 system-ui, sans-serif; }
+  .lbl-capital { font: 600 12.5px/1 system-ui, sans-serif; }
+  .lbl-city { font: 500 11.5px/1 system-ui, sans-serif; color: #f4ecdc; }
+  .lbl-region { font: italic 500 11.5px/1 var(--display); letter-spacing: 0.12em; color: rgba(255, 248, 234, 0.85); text-transform: uppercase; }
+  .lbl-town { font: 400 10.5px/1 system-ui, sans-serif; color: #e8e0d0; }
+  .lbl-site { pointer-events: auto; cursor: pointer; font: 700 12.5px/1 system-ui, sans-serif; background: var(--panel); border: 1px solid var(--edge); padding: 5px 9px 5px 7px; border-radius: 12px; margin-top: -6px; }
+  .lbl-site:hover { background: rgba(40, 60, 90, 0.95); }
+  .lbl-site .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .hud { position: fixed; background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(4px); }
+  #title { top: 14px; left: 14px; max-width: 360px; }
+  #title h1 { margin: 0 0 2px; font: 700 17px/1.2 var(--display); letter-spacing: 0.04em; }
+  #title .sub { font-size: 12px; opacity: 0.8; }
+  #presetBtns { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  #presetBtns button, #site button { background: rgba(255,255,255,0.08); color: var(--ink); border: 1px solid var(--edge); border-radius: 7px; padding: 5px 9px; font-size: 12px; cursor: pointer; }
+  #presetBtns button.on { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 700; }
+  #date { top: 14px; left: 50%; transform: translateX(-50%); font: 600 14px/1 var(--display); letter-spacing: 0.06em; padding: 9px 16px; }
+  #help { bottom: 14px; left: 14px; font-size: 11.5px; line-height: 1.55; opacity: 0.9; }
+  #help b { color: var(--accent); font-weight: 600; }
+  #fps { bottom: 14px; right: 14px; font: 11px/1 ui-monospace, monospace; padding: 6px 9px; }
+  #site { display: none; top: 160px; left: 14px; width: 300px; font-size: 13px; line-height: 1.45; }
+  .site-h { font: 700 16px/1.25 var(--display); border-left: 4px solid; padding-left: 8px; margin-bottom: 4px; }
+  .site-r { opacity: 0.8; font-size: 12px; }
+  .site-s { font-size: 11.5px; opacity: 0.75; margin-bottom: 8px; }
+  .hint { font-size: 11.5px; color: var(--accent); margin-top: 6px; }
+  #toast { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); background: var(--panel); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity 0.4s; pointer-events: none; font-size: 13px; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 600 18px Georgia, serif; background: #0e2a52; }
+  /* option D: Vassalia-style cream name plaques */
+  body.lbl-pills .lbl-state { font: 700 15px/1 var(--display); letter-spacing: 0.3em; color: #f6ead0; text-shadow: 0 1px 2px #2a1d12, 0 0 6px rgba(42,29,18,0.7); }
+  body.lbl-pills .lbl-metro, body.lbl-pills .lbl-capital { font: 700 12.5px/1 var(--display); color: #2a1d12; background: #f3ead6; border: 1px solid #8a6a3a; border-radius: 3px; padding: 4px 8px; text-shadow: none; box-shadow: 0 2px 4px rgba(0,0,0,0.35); }
+  body.lbl-pills .lbl-metro::before, body.lbl-pills .lbl-capital::before { content: "\2605  "; color: #7a1f2a; }
+  body.lbl-pills .lbl-city, body.lbl-pills .lbl-town { font: 600 11.5px/1 var(--body); color: #2a1d12; background: rgba(243,234,214,0.88); border-radius: 3px; padding: 2px 6px; text-shadow: none; }
+  body.lbl-pills .lbl-site { font-family: var(--display); }
+  body.lbl-pills #presetBtns button.on { color: #2a1d12; }
+  #nav { bottom: 118px; left: 14px; padding: 8px; display: grid; grid-template-columns: repeat(3, 34px); gap: 5px; }
+  #nav button { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--edge); background: rgba(255,255,255,0.08); color: var(--ink); font: 600 15px/1 var(--body); cursor: pointer; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #nav button:hover { background: rgba(255,255,255,0.18); }
+  #nav button:active { background: var(--accent); color: #1a1408; }
+  #nav #navN { font-family: var(--display); }
+  body.clean #nav { display: none; }
+  body.clean .hud, body.clean #help { display: none; }
+  .lil-gui { --width: 320px; font-size: 11.5px; }
+  .lil-gui.root { position: fixed; top: 10px; right: 10px; max-height: calc(100vh - 20px); overflow-y: auto; }
+  @media (max-width: 700px) { #title { max-width: calc(100vw - 60px); } #date { top: auto; bottom: 52px; } #help { display: none; } .lil-gui.root { --width: 260px; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="labels"></div>
+<div id="title" class="hud">
+  <h1>OzBot · Map style test</h1>
+  <div class="sub">Visual option: <span id="preset"></span></div>
+  <div id="presetBtns"></div>
+</div>
+<div id="date" class="hud"></div>
+<div id="help" class="hud">
+  <b>Drag</b> or <b>two-finger scroll</b> pan · <b>Pinch</b> or <b>wheel</b> zoom<br>
+  <b>Shift-drag</b> (or right-drag) rotate and tilt · buttons at bottom right<br>
+  <b>WASD</b> pan · <b>Q/E</b> rotate · <b>R/F</b> tilt · <b>+/-</b> zoom · <b>Home</b> whole map<br>
+  <b>T</b> run the clock · <b>H</b> hide panels · click a <b>marker</b> to zoom in
+</div>
+<div id="site" class="hud"></div>
+<div id="fps" class="hud"></div>
+<div id="nav" class="hud" aria-label="Camera controls">
+  <button data-k="yaw" data-d="1" title="Rotate left (Q)">&#x21BA;</button>
+  <button data-k="tilt" data-d="-1" title="Tilt down (F)">&#x25B2;</button>
+  <button data-k="yaw" data-d="-1" title="Rotate right (E)">&#x21BB;</button>
+  <button data-k="zoom" data-d="-1" title="Zoom out (-)">&minus;</button>
+  <button id="navN" data-k="north" data-d="0" title="Face north, reset tilt">N</button>
+  <button data-k="zoom" data-d="1" title="Zoom in (+)">+</button>
+  <button data-k="home" data-d="0" title="Whole map (Home)">&#x2302;</button>
+  <button data-k="tilt" data-d="1" title="Tilt up (R)">&#x25BC;</button>
+  <button data-k="help" data-d="0" title="Show or hide help">?</button>
+</div>
+<div id="toast"></div>
+<div id="loading">Loading map...</div>
+<script src="data/ozdata.js"></script>
+<script src="data/ozregions.js"></script>
+<script src="data/ozregions-sa3.js"></script>
+<script src="data/oztransport.js"></script>
+<script src="settings.js"></script>
+<script src="dist/app.js"></script>
+</body>
+</html>

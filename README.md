@@ -3,5 +3,39 @@
 An Australian economic multi-simulator: one shared economy, a 3D map of Australia as the hub, the
 Treasurer and Reserve Bank seats, and five business sub-games.
 
-This repository holds the map hub. The shared economy module is built in
-[woeman/Commonwealth](https://github.com/woeman/Commonwealth) (`src/ozbot/`) and loaded here as a bundle.
+This repository holds the **map hub**. It is milestone 2 of the build: the map, the monthly clock and
+the two national seats. The five businesses are on the map but not yet playable.
+
+## Play it
+
+Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no server and no install.
+
+- Choose a seat: Reserve Bank Governor, Treasurer, both, or Observe (both on autopilot).
+- **Play** runs one month at a time (Space pauses). The clock stops when your seat owes a decision:
+  the Governor before each of the eight Board meetings a year, the Treasurer before the May Budget.
+- Click a number on the top bar for its chart, the news line for the full news, and a map marker for
+  what that business faces this month.
+- **Map, Jobs, Growth, Housing, Rain** at the bottom right tint the states by that number.
+- **Events** sets off a drought, a cyclone, a Chinese property slump and so on, for testing.
+- The game saves itself in the browser every quarter. The menu saves to and loads from a file.
+- No right-click is needed. Drag or two-finger scroll moves the map, pinch or scroll zooms, Shift-drag
+  turns it, and the buttons at the bottom left do the same.
+
+## How it is put together
+
+| Folder | What it is |
+|---|---|
+| `hub/` | The hub. `game.js` is the rules of the two seats (pure, tested under node). `ui/` is the screen. `pre.js` places the five sites. |
+| `map/` | A copy of the map prototype (option D, Vassalia Tabletop). Not edited here; see `map/SYNC.md`. |
+| `vendor/ozbot-economy.mjs` | The shared economy, built from [woeman/Commonwealth](https://github.com/woeman/Commonwealth) (`src/ozbot/`, `npm run build:ozbot`). Its guide is `docs/OZBOT_ECONOMY.md` in that repo. |
+| `dist/hub.js` | The built bundle that `index.html` loads. Committed so the game runs straight from a download. |
+
+```
+npm install
+npm run build          # rebuild dist/hub.js after changing hub/ or map/
+npm test               # the seat rules (node)
+npm run test:browser   # plays both seats in a real browser; SHOTS=shots saves screenshots
+```
+
+The fonts (Cinzel and Alegreya Sans) load from Google Fonts when online and fall back to system fonts
+offline. They will be bundled when the desktop app is packaged.

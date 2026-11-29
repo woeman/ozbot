@@ -1,0 +1,174 @@
+// The hub's game state: the shared economy plus the rules of the two seats. Pure and DOM-free, so it
+// runs under node for tests. The screen (hub/ui/) only reads from here and calls these methods.
+import { SharedEconomy, SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES } from "../vendor/ozbot-economy.mjs";
+
+export const SAVE_VERSION = 1;
+export { SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES };
+
+/**
+ * The Treasurer's levers on the hub. `key` is the engine's policy key; the hub shows `scale * value`
+ * with `unit`. Spending and payments are changes from today's settings, as a share of GDP.
+ */
+export const LEVERS = [
+  { key: "purchasesAdj", label: "Government spending", hint: "Roads, hospitals, defence, services", unit: "% of GDP", scale: 100, min: -0.03, max: 0.04, step: 0.001, base: 0, signed: true },
+  { key: "transfersAdj", label: "Payments to households", hint: "Pensions, benefits, cost-of-living payments", unit: "% of GDP", scale: 100, min: -0.02, max: 0.03, step: 0.001, base: 0, signed: true },
+  { key: "companyTax", label: "Company tax rate", hint: "Tax on business profits", unit: "%", scale: 100, min: 0.2, max: 0.4, step: 0.005, base: 0.3 },
+  { key: "gst", label: "GST", hint: "Tax on most goods and services", unit: "%", scale: 100, min: 0.05, max: 0.15, step: 0.005, base: 0.1 },
+];
+const LEVER = Object.fromEntries(LEVERS.map((l) => [l.key, l]));
+
+/** A few events the player can set off from the hub until the shock roller is built (milestone 5). */
+export const TEST_EVENTS = [
+  { id: "drought", label: "Drought", supply: true },
+  { id: "floods", label: "Floods", supply: true },
+  { id: "cyclone", label: "Cyclone", supply: true },
+  { id: "bushfires", label: "Bushfires", supply: true },
+  { id: "china_property_slump", label: "Chinese property slump" },
+  { id: "commodity_supercycle", label: "Commodity boom" },
+  { id: "global_financial_crisis", label: "Global financial crisis" },
+  { id: "oil_shock", label: "Oil price shock", supply: true },
+  { id: "housing_frenzy", label: "Housing frenzy" },
+  { id: "tourism_surge", label: "Tourism surge" },
+];
+
+const round = (x, step) => Math.round(x / step) * step;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+export class HubGame {
+  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle } or { save } */
+  constructor(opts = {}) {
+    if (opts.save) {
+      if (opts.save.v !== SAVE_VERSION) throw new Error("This save is from a different version of the hub.");
+      this.eco = SharedEconomy.deserialize(opts.save.eco);
+      this.budgetDone = opts.save.budgetDone || null;
+      this.seed = opts.save.seed;
+      this.snap = this.eco.snapshot();
+    } else {
+      this.seed = opts.seed ?? 2027;
+      this.eco = new SharedEconomy({ seed: this.seed, seats: opts.seats, rbaStance: opts.rbaStance, treasurerStyle: opts.treasurerStyle });
+      this.budgetDone = null;
+      this.snap = this.eco.advanceMonth(); // January 2027 is on the board when the game opens
+    }
+  }
+
+  // ------------------------------------------------------------------ reading
+  get seats() { return this.snap.seats; }
+  get history() { return this.eco.history; }
+  get month() { return this.snap.month; }
+  /** "January 2027" */
+  get dateLabel() { return `${this.snap.calendar.monthName} ${this.snap.calendar.year}`; }
+  news(sinceMonth = 0) { return this.eco.newsSince(sinceMonth); }
+  site(id) { return this.eco.snapshot(id); }
+  /** The change in a headline number over the last month, or 0. */
+  delta(key) {
+    const h = this.history; if (h.length < 2) return 0;
+    const a = h[h.length - 1][key], b = h[h.length - 2][key];
+    return typeof a === "number" && typeof b === "number" ? a - b : 0;
+  }
+  /** Months until the next of each calendar event, for the "coming up" line. */
+  comingUp() {
+    const out = [], cal = this.snap.calendar;
+    if (cal.rbaMeetingIn != null) out.push({ kind: "rba", inMonths: cal.rbaMeetingIn, label: "Reserve Bank meets" });
+    const m = +this.snap.date.slice(5); // 1..12, this month
+    const until = (target) => ((target - m + 12) % 12) || 12;
+    out.push({ kind: "budget", inMonths: until(5), label: "Budget" });
+    out.push({ kind: "myefo", inMonths: until(12), label: "Mid-year update" });
+    return out.sort((a, b) => a.inMonths - b.inMonths);
+  }
+
+  // ------------------------------------------------------------------ seats
+  setSeat(seat, mode) { this.eco.setSeat(seat, mode); this._refresh(); }
+  setRbaStance(s) { this.eco.setRbaStance(s); this._refresh(); }
+  setTreasurerStyle(s) { this.eco.setTreasurerStyle(s); this._refresh(); }
+
+  /**
+   * What has to be decided before the clock can move. A human Governor decides before every meeting;
+   * a human Treasurer brings down a Budget each May. Returns null when the month can run.
+   */
+  gate() {
+    const next = this.snap.calendar.next, seats = this.snap.seats;
+    if (seats.rba === "player" && next.rbaMeeting && seats.pendingCash === null) return { seat: "rba", date: next.date };
+    if (seats.treasurer === "player" && next.budget && this.budgetDone !== next.date) return { seat: "treasurer", date: next.date };
+    return null;
+  }
+
+  // ------------------------------------------------------------------ Reserve Bank
+  rbaAdvice() { return this.eco.rbaAdvice(); }
+  /** The Governor's decision for the next meeting. Rates move in steps of 5 basis points, 0.10% to 15%. */
+  decideRate(rate) {
+    const r = clamp(round(rate, 0.05), 0.1, 15);
+    this.eco.setCashRate(+r.toFixed(2));
+    this._refresh();
+    return +r.toFixed(2);
+  }
+  clearRateDecision() { // back to "undecided": easiest through the seat switch, which clears it
+    this.eco.setSeat("rba", "auto"); this.eco.setSeat("rba", "player"); this._refresh();
+  }
+
+  // ------------------------------------------------------------------ Treasurer
+  /** Today's setting of every lever, with anything waiting for 1 July. */
+  fiscal() {
+    const pol = this.eco.sim.policy, pending = this.snap.budget.pendingBudget || {};
+    const now = this.eco.ms.fiscal || {};
+    return LEVERS.map((l) => {
+      const current = typeof now[l.key] === "number" ? now[l.key] : pol[l.key];
+      return { ...l, current, pending: typeof pending[l.key] === "number" ? pending[l.key] : null };
+    });
+  }
+  /**
+   * The Treasurer acts. changes: { leverKey: newValue } in engine units. when: "now" or "budget".
+   * Returns the list of plain-English measures, which is also what goes to the news.
+   */
+  decideFiscal(changes, when = "now", title = null) {
+    const cur = Object.fromEntries(this.fiscal().map((l) => [l.key, l.current]));
+    const clean = {}, lines = [];
+    for (const [k, v] of Object.entries(changes)) {
+      const l = LEVER[k]; if (!l) throw new Error("Unknown lever: " + k);
+      const nv = +clamp(round(v, l.step), l.min, l.max).toFixed(5);
+      if (Math.abs(nv - cur[k]) < l.step / 2) continue;
+      clean[k] = nv;
+      lines.push(describeChange(l, cur[k], nv));
+    }
+    if (when === "budget") this.budgetDone = this.snap.calendar.next.budget ? this.snap.calendar.next.date : this.budgetDone;
+    if (!lines.length) { this._refresh(); return []; }
+    const head = title || (when === "budget" ? "Budget" : "Treasurer acts");
+    this.eco.setFiscal(clean, { effective: when, note: `${head}: ${lines.join("; ")}.` });
+    this._refresh();
+    return lines;
+  }
+  /** "No change" Budget: the Treasurer has looked and is leaving settings alone. */
+  passBudget() { if (this.snap.calendar.next.budget) this.budgetDone = this.snap.calendar.next.date; }
+
+  // ------------------------------------------------------------------ world
+  triggerEvent(id) {
+    const ev = TEST_EVENTS.find((e) => e.id === id); if (!ev) throw new Error("Unknown event: " + id);
+    const rec = this.eco.injectShock({ id, supply: !!ev.supply });
+    this._refresh();
+    return rec;
+  }
+
+  // ------------------------------------------------------------------ clock
+  /** Advance one month. Returns { blocked } when a seat still owes a decision, else { snap, news }. */
+  step() {
+    const g = this.gate();
+    if (g) return { blocked: g };
+    const from = this.snap.month;
+    this.snap = this.eco.advanceMonth();
+    return { snap: this.snap, news: this.eco.newsSince(from + 1) };
+  }
+
+  // ------------------------------------------------------------------ saves
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, eco: this.eco.serialize() }; }
+  static load(save) { return new HubGame({ save }); }
+
+  _refresh() { this.snap = this.eco.snapshot(); }
+}
+
+export function describeChange(l, from, to) {
+  const d = (to - from) * l.scale;
+  if (l.signed) {
+    const dir = d > 0 ? "up" : "down";
+    return `${l.label.toLowerCase()} ${dir} ${Math.abs(d).toFixed(1)}% of GDP`;
+  }
+  return `${l.label} ${d > 0 ? "raised" : "cut"} from ${(from * l.scale).toFixed(1)}% to ${(to * l.scale).toFixed(1)}%`;
+}

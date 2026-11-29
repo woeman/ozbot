@@ -1,0 +1,477 @@
+import * as THREE from "three";
+import { toXZ, fbm, hash2, smooth, pointInRing } from "./geo.js";
+
+// Biome channel order
+export const B = { desert: 0, scrub: 1, farm: 2, bush: 3, tropical: 4, alpine: 5, coast: 6, urban: 7 };
+const NB = 8;
+
+const URBAN_R = { metropolis: 34, capital: 20, city: 9, town: 4, village: 2 };
+
+function b64bytes(b) { const bin = atob(b), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; }
+// the baked ABS region set for a regionSource value, or null for the generated territories
+export function absRegions(src) {
+  if (typeof window === "undefined") return null;
+  if (src === "sa3") return window.OZ_REGIONS_SA3 || window.OZ_REGIONS || null;
+  if (src === "abs") return window.OZ_REGIONS || null;
+  return null;
+}
+export function regionIdArray(RG) {
+  const u8 = b64bytes(RG.region);
+  return RG.idBytes === 2 ? new Uint16Array(u8.buffer) : u8;
+}
+export class Terrain {
+  constructor(G) {
+    this.G = G;
+    const { nx, ny } = G;
+    this.N = nx * ny;
+    this.lon = new Float32Array(this.N);
+    this.lat = new Float32Array(this.N);
+    this.X = new Float32Array(this.N);
+    this.Z = new Float32Array(this.N);
+    this.Y = new Float32Array(this.N);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      const lon = G.lon0 + i * G.step, lat = G.lat0 - j * G.step;
+      this.lon[k] = lon; this.lat[k] = lat;
+      const [x, z] = toXZ(lon, lat);
+      this.X[k] = x; this.Z[k] = z;
+    }
+    const [x0, z0] = toXZ(G.lon0, G.lat0), [x1, z1] = toXZ(G.lon1, G.lat1);
+    this.x0 = x0; this.z0 = z0; this.dx = (x1 - x0) / (nx - 1); this.dz = (z1 - z0) / (ny - 1);
+    this.bounds = { x0, z0, x1, z1 };
+    this.weights = new Float32Array(this.N * NB);
+    this.lakeType = new Uint8Array(this.N);   // 0 none, 1 salt, 2 fresh
+    this.noise = new Float32Array(this.N);
+    this.noise2 = new Float32Array(this.N);
+    for (let k = 0; k < this.N; k++) {
+      this.noise[k] = fbm(this.lon[k] * 0.9, this.lat[k] * 0.9, 4);
+      this.noise2[k] = fbm(this.lon[k] * 7.3 + 50, this.lat[k] * 7.3, 2);
+    }
+    this._lakes();
+    this._borderDistance();
+    this._buildGeometry();
+  }
+
+  _lakes() {
+    const G = this.G, { nx } = G;
+    for (const L of G.lakes || []) {
+      const ring = L.ring; let a = 1e9, b = -1e9, c = 1e9, d = -1e9;
+      for (const [x, y] of ring) { a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+      const i0 = Math.max(0, Math.floor((a - G.lon0) / G.step)), i1 = Math.min(nx - 1, Math.ceil((b - G.lon0) / G.step));
+      const j0 = Math.max(0, Math.floor((G.lat0 - d) / G.step)), j1 = Math.min(G.ny - 1, Math.ceil((G.lat0 - c) / G.step));
+      let salt = false;
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * nx + i;
+        if (pointInRing(this.lon[k], this.lat[k], ring)) { this.lakeType[k] = 9; if (G.rain[k] < 70) salt = true; }
+      }
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * nx + i; if (this.lakeType[k] === 9) this.lakeType[k] = salt ? 1 : 2;
+      }
+    }
+  }
+
+  _borderDistance(ids = null) {
+    // chamfer distance (km) from each land vertex to the nearest internal border between different ids (states by default)
+    const G = this.G, { nx, ny } = G, N = this.N;
+    const d = new Float32Array(N).fill(1e6);
+    const st = ids || G.state, m = G.mask;
+    for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i; if (m[k] < 128) continue;
+      const s = st[k];
+      if ((m[k + 1] >= 128 && st[k + 1] !== s) || (m[k - 1] >= 128 && st[k - 1] !== s) ||
+          (m[k + nx] >= 128 && st[k + nx] !== s) || (m[k - nx] >= 128 && st[k - nx] !== s)) d[k] = 0;
+    }
+    const a = Math.abs(this.dx), b = Math.abs(this.dz), c = Math.hypot(a, b);
+    for (let j = 1; j < ny; j++) for (let i = 1; i < nx - 1; i++) {
+      const k = j * nx + i;
+      d[k] = Math.min(d[k], d[k - 1] + a, d[k - nx] + b, d[k - nx - 1] + c, d[k - nx + 1] + c);
+    }
+    for (let j = ny - 2; j >= 0; j--) for (let i = nx - 2; i > 0; i--) {
+      const k = j * nx + i;
+      d[k] = Math.min(d[k], d[k + 1] + a, d[k + nx] + b, d[k + nx + 1] + c, d[k + nx - 1] + c);
+    }
+    if (ids) return d;
+    this.borderKm = d;
+  }
+
+  // Province-style regions (Vassalia look): each state is split into territories around its towns,
+  // with filler seeds in the empty outback, borders wobbled by noise. Purely visual.
+  _regions(S) {
+    const G = this.G, T = S.terrain, key = [T.regions, T.regionSpacingKm, T.regionSource].join();
+    if (this._regKey === key) return;
+    this._regKey = key;
+    if (!T.regions) { this.regionKm = new Float32Array(this.N).fill(1e6); return; }
+    // real ABS territories (baked by tools/build_regions.py): signed distance to the nearest internal edge, in 0.1 km.
+    // "sa3" = ABS SA3 (~170 territories), "abs" = ABS SA4 (50 territories); capitals merged in both.
+    const RG = absRegions(T.regionSource);
+    if (RG) {
+      this._absCache = this._absCache || {};
+      if (!this._absCache[T.regionSource]) {
+        const km = new Float32Array(this.N), f16 = new Int16Array(b64bytes(RG.field).buffer);
+        for (let k = 0; k < this.N; k++) km[k] = f16[k] / 10;
+        this._absCache[T.regionSource] = { km, rid: regionIdArray(RG), names: RG.names };
+      }
+      const A = this._absCache[T.regionSource];
+      this.regionKm = A.km; this.regionIds = A.rid; this.regionNames = A.names;
+      this.regionCount = RG.names.length;
+      return;
+    }
+    this.regionIds = null;
+    const seeds = [];
+    for (const p of G.places || []) {
+      const [x, z] = toXZ(p.lon, p.lat); const k = this.indexAt(x, z);
+      if (k >= 0 && G.mask[k] > 100) seeds.push({ x, z, s: G.state[k] });
+    }
+    // filler seeds on a jittered grid wherever no town is near
+    const sp = T.regionSpacingKm, b = this.bounds;
+    for (let z = b.z0; z < b.z1; z += sp) for (let x = b.x0; x < b.x1; x += sp) {
+      const jx = x + (hash2(Math.round(x), Math.round(z)) - 0.5) * sp * 0.7, jz = z + (hash2(Math.round(z), Math.round(x) + 3) - 0.5) * sp * 0.7;
+      const k = this.indexAt(jx, jz); if (k < 0 || G.mask[k] < 200) continue;
+      if (seeds.some((q) => Math.hypot(q.x - jx, q.z - jz) < sp * 0.75)) continue;
+      seeds.push({ x: jx, z: jz, s: G.state[k] });
+    }
+    if (!this.noiseB) {
+      this.noiseB = new Float32Array(this.N); this.wob = new Float32Array(this.N * 2);
+      for (let k = 0; k < this.N; k++) {
+        this.noiseB[k] = fbm(this.lon[k] * 0.9 + 31, this.lat[k] * 0.9 - 7, 3);
+        this.wob[k * 2] = fbm(this.lon[k] * 3.1 + 11, this.lat[k] * 3.1, 2); this.wob[k * 2 + 1] = fbm(this.lon[k] * 3.1, this.lat[k] * 3.1 + 19, 2);
+      }
+    }
+    // analytic distance to the Voronoi edge between the two nearest same-state seeds: smooth, so grooves draw as clean curves
+    const rk = new Float32Array(this.N).fill(1e6);
+    for (let k = 0; k < this.N; k++) {
+      if (G.mask[k] < 40) continue;
+      const st = G.state[k];
+      const wx = this.X[k] + this.noise[k] * sp * 0.09 + this.wob[k * 2] * 4, wz = this.Z[k] + this.noiseB[k] * sp * 0.09 + this.wob[k * 2 + 1] * 4;
+      let d1 = 1e12, d2 = 1e12, i1 = -1, i2 = -1;
+      for (let i = 0; i < seeds.length; i++) {
+        const q = seeds[i]; if (q.s !== st) continue;
+        const d = (q.x - wx) ** 2 + (q.z - wz) ** 2;
+        if (d < d1) { d2 = d1; i2 = i1; d1 = d; i1 = i; } else if (d < d2) { d2 = d; i2 = i; }
+      }
+      if (i2 >= 0) { const a = seeds[i1], c = seeds[i2]; rk[k] = ((d2 - d1) / (2 * Math.hypot(a.x - c.x, a.z - c.z))) * (i1 < i2 ? 1 : -1); }  // signed, so the zero line interpolates exactly
+    }
+    this.regionCount = seeds.length;
+    this.regionKm = rk;
+  }
+
+  // exact distance (km) to the state border polylines, refined only near the borders
+  _stateKm() {
+    if (this.stateKm) return this.stateKm;
+    const segs = [];
+    for (const line of this.G.borders || []) for (let i = 0; i < line.length - 1; i++) {
+      const [ax, az] = toXZ(line[i][0], line[i][1]), [bx, bz] = toXZ(line[i + 1][0], line[i + 1][1]);
+      segs.push([ax, az, bx, bz, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz)]);
+    }
+    const out = new Float32Array(this.N);
+    for (let k = 0; k < this.N; k++) {
+      const c = this.borderKm[k];
+      if (c > 45 || this.G.mask[k] < 40) { out[k] = c; continue; }
+      const x = this.X[k], z = this.Z[k]; let best = 1e9;
+      for (const g of segs) {
+        if (x < g[4] - 50 || x > g[5] + 50 || z < g[6] - 50 || z > g[7] + 50) continue;
+        const dx = g[2] - g[0], dz = g[3] - g[1], L = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - g[0]) * dx + (z - g[1]) * dz) / L));
+        const d = Math.hypot(x - g[0] - dx * t, z - g[1] - dz * t); if (d < best) best = d;
+      }
+      out[k] = Math.min(best, c + 6);
+    }
+    this.stateKm = out;
+    return out;
+  }
+
+  _buildGeometry() {
+    const { nx, ny } = this.G;
+    const geo = new THREE.BufferGeometry();
+    this.pos = new Float32Array(this.N * 3);
+    this.col = new Float32Array(this.N * 3);
+    for (let k = 0; k < this.N; k++) { this.pos[k * 3] = this.X[k]; this.pos[k * 3 + 2] = this.Z[k]; }
+    const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+    let p = 0;
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      // alternate diagonals gives a less "stripey" low-poly look
+      if ((i + j) & 1) { idx[p++] = a; idx[p++] = c; idx[p++] = b; idx[p++] = b; idx[p++] = c; idx[p++] = d; }
+      else { idx[p++] = a; idx[p++] = c; idx[p++] = d; idx[p++] = a; idx[p++] = d; idx[p++] = b; }
+    }
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
+    this.geometry = geo;
+    this.aFarm = new Float32Array(this.N); this.aDesert = new Float32Array(this.N); this.aUrban = new Float32Array(this.N);
+    geo.setAttribute("aUrban", new THREE.BufferAttribute(this.aUrban, 1));
+    this.aGroove = new Float32Array(this.N).fill(1e4); this.aStateD = new Float32Array(this.N).fill(1e4);
+    geo.setAttribute("aGroove", new THREE.BufferAttribute(this.aGroove, 1));
+    geo.setAttribute("aStateD", new THREE.BufferAttribute(this.aStateD, 1));
+    geo.setAttribute("aFarm", new THREE.BufferAttribute(this.aFarm, 1));
+    geo.setAttribute("aDesert", new THREE.BufferAttribute(this.aDesert, 1));
+    this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    this.uniforms = { uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") } };
+    this.material.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, this.uniforms);
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aFarm; attribute float aDesert; attribute float aUrban; attribute float aGroove; attribute float aStateD; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;")
+        .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFarm = aFarm; vDesert = aDesert; vUrban = aUrban; vGroove = aGroove; vStateD = aStateD; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+          uniform float uPatch, uPatchKm, uDune, uCamDist, uNight, uGrain, uGW, uGDark; uniform vec3 uEarth; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;
+          float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+          float tn(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
+            return mix(mix(th(i),th(i+vec2(1,0)),u.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),u.x), u.y); }`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          {
+            float far = 1.0 - smoothstep(900.0, 2600.0, uCamDist);
+            // paddock patchwork: rotated field grid, a new angle every ~150 km
+            vec2 big = floor(vWP.xz / 150.0);
+            float ang = th(big) * 1.2 - 0.6;
+            mat2 R = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+            vec2 q = R * vWP.xz / uPatchKm;
+            q.x += floor(q.y) * 0.37;
+            vec2 cell = floor(q), f = fract(q);
+            float h = th(cell + big * 7.0);
+            vec3 tint = mix(vec3(1.13, 1.06, 0.80), vec3(0.80, 1.02, 0.78), h);
+            if (h > 0.8) tint = vec3(0.95, 0.85, 0.7);
+            float edge = smoothstep(0.0, 0.05, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+            float pk = vFarm * uPatch * (1.0 - smoothstep(350.0, 1100.0, uCamDist));
+            diffuseColor.rgb *= mix(vec3(1.0), tint * mix(0.86, 1.0, edge), pk);
+            // painted-ground grain: golden grass and green swales at two scales (Vassalia look)
+            if (uGrain > 0.0) {
+              float g1 = tn(vWP.xz * 0.35), g2 = tn(vWP.xz * 1.9 + 17.0), sw = smoothstep(0.55, 0.8, tn(vWP.xz * 0.08 + 5.0));
+              float nearF = 1.0 - smoothstep(300.0, 1400.0, uCamDist);
+              diffuseColor.rgb *= 1.0 + ((g1 - 0.5) * 0.7 + (g2 - 0.5) * 0.5) * uGrain * (0.4 + 0.6 * nearF);
+              diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.86, 1.04, 0.8), sw * uGrain * 2.2 * (1.0 - vDesert));
+            }
+            // carved grooves between territories: a dark earthen core with a light bevelled lip (Vassalia look)
+            if (uGDark > 0.0) {
+              float w = uGW * clamp(uCamDist / 1500.0, 0.5, 3.5), gv = abs(vGroove), aa = max(fwidth(gv), 0.01);
+              float core = 1.0 - smoothstep(w * 0.26 - aa, w * 0.26 + aa, gv);
+              float awS = max(fwidth(vStateD), 0.01);
+              float coreS = 1.0 - smoothstep(w * 0.45 - awS, w * 0.45 + awS, vStateD);
+              float md = min(gv, vStateD); float lip = smoothstep(w * 0.28, w * 0.38, md) * (1.0 - smoothstep(w * 0.38, w * 0.8, md));
+              diffuseColor.rgb = mix(diffuseColor.rgb, uEarth, max(core, coreS) * uGDark);
+              diffuseColor.rgb *= 1.0 + lip * 0.12 * uGDark;
+            }
+            // desert dune streaks (NW-SE), warped by noise
+            vec2 dd = vWP.xz;
+            float ph = dot(dd, normalize(vec2(0.8, 0.6))) / 1.3 + tn(dd / 25.0) * 8.0;
+            float dune = smoothstep(0.55, 1.0, sin(ph) * 0.5 + 0.5);
+            diffuseColor.rgb *= 1.0 + (dune - 0.4) * 0.3 * uDune * vDesert * (1.0 - smoothstep(180.0, 550.0, uCamDist));
+          }`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+          {
+            float sp = tn(vWP.xz * 1.7) * tn(vWP.xz * 0.31);
+            totalEmissiveRadiance += vec3(1.0, 0.68, 0.32) * smoothstep(0.05, 0.6, vUrban) * uNight * (0.25 + 1.4 * sp) * (1.0 + uCamDist / 900.0);
+          }`);
+    };
+    this.mesh = new THREE.Mesh(geo, this.material);
+    this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+  }
+
+  // ---------- heights ----------
+  updateHeights(S) {
+    const G = this.G, T = S.terrain, ex = T.elevationExaggeration;
+    this._regions(S);
+    const gw = T.grooveKm || 0, gd = T.grooveDepth || 0, rk = this.regionKm, bk = this._stateKm();
+    const cliff = T.coastCliff ? 3.2 : 1.6;
+    for (let k = 0; k < this.N; k++) {
+      const m = G.mask[k] / 255, e = G.elev[k];
+      const t = (m - 0.5) * 2;
+      let y;
+      if (t >= 0) {
+        const s = Math.min(1, t * cliff);
+        const hl = (Math.max(e, 0) / 1000) * ex;
+        y = s * (T.landLift + hl);
+        if (this.lakeType[k]) y = Math.min(y, T.landLift * 0.6 + hl * 0.9);
+        if (gw > 0 && gd > 0) {
+          // carved grooves between territories (deeper on state lines), with a bevelled lip
+          const gr = 1 - smooth(0, gw * 0.7, Math.abs(rk[k])), gs = 1 - smooth(0, gw * 0.9, bk[k]);
+          y -= gd * Math.max(gr, gs * 1.3) * s;
+          y = Math.max(y, 0.04);
+        }
+      } else {
+        const s = Math.min(1, -t * cliff);
+        const ys = Math.min(-0.5, (Math.min(e, 0) / 1000) * ex * 0.05 * T.seabedScale);
+        y = s * ys;
+      }
+      this.Y[k] = y;
+      this.pos[k * 3 + 1] = y;
+      this.aGroove[k] = Math.max(-1e4, Math.min(rk[k], 1e4)); this.aStateD[k] = Math.min(bk[k], 1e4);
+    }
+    this.geometry.attributes.position.needsUpdate = true;
+    this.geometry.attributes.aGroove.needsUpdate = true; this.geometry.attributes.aStateD.needsUpdate = true;
+    this.uniforms.uGW.value = gw; this.uniforms.uGDark.value = gw > 0 ? T.grooveDark : 0;
+    this.uniforms.uEarth.value.set(S.palette.earth || "#4a3a28");
+    this.geometry.computeVertexNormals();
+    this.geometry.computeBoundingSphere();
+    this.material.flatShading = !!T.flatShading;
+    this.material.roughness = T.roughness;
+    this.material.needsUpdate = true;
+  }
+
+  // ---------- biome weights ----------
+  updateBiomes(S) {
+    const G = this.G, Bs = S.biomes, W = this.weights;
+    const soft = Math.max(0.005, Bs.softness);
+    const st = (a, x) => smooth(a - soft, a + soft, x);
+    const urban = this._urbanField();
+    for (let k = 0; k < this.N; k++) {
+      const o = k * NB;
+      for (let c = 0; c < NB; c++) W[o + c] = 0;
+      if (G.mask[k] < 40) continue;
+      const lat = this.lat[k], e = G.elev[k];
+      const r = Math.sqrt(G.rain[k] / 255) + this.noise[k] * Bs.zoneNoise;  // sqrt spreads the very skewed wetness proxy
+      const tN = smooth(Bs.tropicLatitude - 2.5, Bs.tropicLatitude + 2.5, lat + this.noise[k] * 1.5);
+      const wDesert = 1 - st(Bs.desertMaxRain, r);
+      const wScrub = st(Bs.desertMaxRain, r) * (1 - st(Bs.scrubMaxRain, r));
+      const wMid = st(Bs.scrubMaxRain, r) * (1 - st(Bs.bushMinRain, r));
+      const wWet = st(Bs.bushMinRain, r);
+      const hi = smooth(700, 1000, e);              // high ground is not cropped
+      W[o + B.desert] = wDesert;
+      W[o + B.scrub] = wScrub;
+      W[o + B.farm] = wMid * (1 - tN) * (1 - hi);
+      W[o + B.bush] = wWet * (1 - tN) + wMid * (1 - tN) * hi;
+      W[o + B.tropical] = (wMid + wWet) * tN;
+      const alpineStart = Bs.alpineStartM - (lat < -40 ? 250 : 0);
+      const a = smooth(alpineStart - 150, alpineStart + 150, e + this.noise2[k] * 120);
+      const cst = (1 - smooth(Bs.coastWidthKm * 0.5, Bs.coastWidthKm, G.coastKm[k] * 2 + this.noise2[k] * 4)) * (1 - smooth(30, 120, e));
+      const u = urban[k];
+      const rest = (1 - a) * (1 - cst) * (1 - u);
+      for (let c = 0; c < 5; c++) W[o + c] *= rest;
+      W[o + B.alpine] = a * (1 - u);
+      W[o + B.coast] = cst * (1 - a) * (1 - u);
+      W[o + B.urban] = u;
+    }
+  }
+
+  _urbanField() {
+    const G = this.G, f = new Float32Array(this.N);
+    for (const p of G.places || []) {
+      const R = URBAN_R[p.tier] || 3;
+      const i = Math.round((p.lon - G.lon0) / G.step), j = Math.round((G.lat0 - p.lat) / G.step);
+      const rc = Math.ceil(R / 5.5) + 1;
+      const [px, pz] = toXZ(p.lon, p.lat);
+      for (let jj = j - rc; jj <= j + rc; jj++) for (let ii = i - rc; ii <= i + rc; ii++) {
+        if (ii < 0 || jj < 0 || ii >= G.nx || jj >= G.ny) continue;
+        const k = jj * G.nx + ii;
+        const d = Math.hypot(this.X[k] - px, this.Z[k] - pz) + this.noise2[k] * R * 0.3;
+        f[k] = Math.max(f[k], (1 - smooth(R * 0.35, R, d)) * 0.85);
+      }
+    }
+    return f;
+  }
+
+  // ---------- colours (palette + season) ----------
+  updateColours(S, month) {
+    const G = this.G, P = S.palette, T = S.terrain, Bs = S.biomes, W = this.weights;
+    const C = (h) => new THREE.Color(h);
+    const col = {
+      desert: C(P.desert), scrub: C(P.scrub), farm: C(P.farmland), farmWet: C(P.farmlandWet), farmAlt: C(P.farmlandAlt),
+      bush: C(P.bush), trop: C(P.tropical), tropDry: C(P.tropicalDry), alpine: C(P.alpine), snow: C(P.snow),
+      coast: C(P.coast), urban: C(P.urban), salt: C(P.saltLake), fresh: C(P.freshLake),
+    };
+    const ph = (peak) => 0.5 + 0.5 * Math.cos((2 * Math.PI * (month - peak)) / 12);
+    const snowAmt = smooth(0.45, 0.95, ph(7.5));
+    const farmWet = ph(8.5);
+    const tropWet = ph(2);
+    const farmA = col.farm.clone().lerp(col.farmWet, farmWet);
+    const farmB = col.farmAlt.clone().lerp(col.farmWet.clone().multiplyScalar(0.85), farmWet * 0.8);
+    const trop = col.tropDry.clone().lerp(col.trop, 0.35 + 0.65 * tropWet);
+    const stateCols = G.states.map((s) => C(P.stateColours[s.code] || "#ffffff"));
+    const patch = Bs.patchSizeKm, pw = Bs.patchwork;
+    const tmp = new THREE.Color();
+    const c = this.col;
+    const deep = C(P.oceanDeep), shallow = C(P.oceanShallow);
+    const sat = Bs.landSat ?? 1, dim = Bs.landDim ?? 1, gDark = (T.grooveKm > 0 ? T.grooveDark : 0) || 0, earth = C(P.earth || "#4a3a28");
+    if (!this.regionKm) this._regions(S);
+    for (let k = 0; k < this.N; k++) {
+      const o = k * NB;
+      let r = 0, g = 0, b = 0;
+      if (G.mask[k] < 40) {
+        // seabed (only visible right at the shoreline through the water edge)
+        tmp.copy(shallow).lerp(deep, Math.min(1, -G.elev[k] / 400));
+        c[k * 3] = tmp.r * 0.8; c[k * 3 + 1] = tmp.g * 0.8; c[k * 3 + 2] = tmp.b * 0.8;
+        continue;
+      }
+      // farm patchwork: hash per paddock cell
+      // (paddock patchwork is drawn per-pixel in the shader so edges stay crisp)
+      tmp.copy(farmA).lerp(farmB, 0.5 + 0.5 * this.noise2[k] * pw);
+      const wf = W[o + B.farm];
+      r += W[o] * col.desert.r + W[o + 1] * col.scrub.r + wf * tmp.r + W[o + 3] * col.bush.r + W[o + 4] * trop.r;
+      g += W[o] * col.desert.g + W[o + 1] * col.scrub.g + wf * tmp.g + W[o + 3] * col.bush.g + W[o + 4] * trop.g;
+      b += W[o] * col.desert.b + W[o + 1] * col.scrub.b + wf * tmp.b + W[o + 3] * col.bush.b + W[o + 4] * trop.b;
+      // alpine with seasonal snow (snow line drops in winter)
+      const wa = W[o + B.alpine];
+      if (wa > 0) {
+        const s = snowAmt * smooth(Bs.alpineStartM + 50 - (this.lat[k] < -40 ? 250 : 0), Bs.alpineStartM + 550, G.elev[k] + this.noise2[k] * 150);
+        tmp.copy(col.alpine).lerp(col.snow, s);
+        r += wa * tmp.r; g += wa * tmp.g; b += wa * tmp.b;
+      }
+      const wc = W[o + B.coast], wu = W[o + B.urban];
+      r += wc * col.coast.r + wu * col.urban.r;
+      g += wc * col.coast.g + wu * col.urban.g;
+      b += wc * col.coast.b + wu * col.urban.b;
+      const sum = W[o] + W[o + 1] + wf + W[o + 3] + W[o + 4] + wa + wc + wu || 1;
+      this.aFarm[k] = this.lakeType[k] ? 0 : wf / sum;
+      this.aDesert[k] = this.lakeType[k] ? 0 : (W[o] + W[o + 1] * 0.5) / sum;
+      this.aUrban[k] = wu / sum;
+      r /= sum; g /= sum; b /= sum;
+      // lakes
+      if (this.lakeType[k] === 1) { r = col.salt.r; g = col.salt.g; b = col.salt.b; }
+      else if (this.lakeType[k] === 2) { r = col.fresh.r; g = col.fresh.g; b = col.fresh.b; }
+      // state tint: whole-state wash + band along borders
+      const sc = stateCols[G.state[k] - 1];
+      if (sc) {
+        const band = T.borderTint * (1 - smooth(0, T.borderBandKm, this.borderKm[k]));
+        const t = Math.min(1, T.stateWash + band);
+        r += (sc.r - r) * t; g += (sc.g - g) * t; b += (sc.b - b) * t;
+      }
+      // land tone: keep `landSat` of the colour and `landDim` of the brightness (Vassalia-style muting)
+      if (sat !== 1 || dim !== 1) {
+        const l = 0.3 * r + 0.59 * g + 0.11 * b;
+        r = (l + (r - l) * sat) * dim; g = (l + (g - l) * sat) * dim; b = (l + (b - l) * sat) * dim;
+      }
+      // carved grooves and the slab edge at the coast read as dark earth
+      if (gDark > 0) {
+        const edge = T.coastCliff ? 1 - smooth(0.55, 0.85, G.mask[k] / 255) : 0;
+        const q = Math.min(1, edge * gDark);
+        r += (earth.r - r) * q; g += (earth.g - g) * q; b += (earth.b - b) * q;
+      }
+      const v = 1 + this.noise2[k] * Bs.colourVariation + (hash2(k, 7) - 0.5) * Bs.colourVariation * 0.6;
+      c[k * 3] = r * v; c[k * 3 + 1] = g * v; c[k * 3 + 2] = b * v;
+    }
+    this.geometry.attributes.color.needsUpdate = true;
+    this.geometry.attributes.aFarm.needsUpdate = true;
+    this.geometry.attributes.aDesert.needsUpdate = true;
+    this.geometry.attributes.aUrban.needsUpdate = true;
+    this.uniforms.uPatch.value = pw;
+    this.uniforms.uPatchKm.value = patch;
+    this.uniforms.uDune.value = Bs.duneStreaks ?? 0.5;
+    this.uniforms.uGrain.value = Bs.grain ?? 0;
+  }
+
+  // ---------- sampling ----------
+  _cell(x, z) {
+    const fi = (x - this.x0) / this.dx, fj = (z - this.z0) / this.dz;
+    return [fi, fj];
+  }
+  heightAt(x, z) {
+    const { nx, ny } = this.G;
+    const [fi, fj] = this._cell(x, z);
+    const i = Math.floor(fi), j = Math.floor(fj);
+    if (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1) return -1;
+    const u = fi - i, v = fj - j, k = j * nx + i, Y = this.Y;
+    return (Y[k] * (1 - u) + Y[k + 1] * u) * (1 - v) + (Y[k + nx] * (1 - u) + Y[k + nx + 1] * u) * v;
+  }
+  indexAt(x, z) {
+    const { nx, ny } = this.G;
+    const [fi, fj] = this._cell(x, z);
+    const i = Math.round(fi), j = Math.round(fj);
+    if (i < 0 || j < 0 || i >= nx || j >= ny) return -1;
+    return j * nx + i;
+  }
+  slopeAt(x, z) {
+    const e = 3;
+    return Math.hypot(this.heightAt(x + e, z) - this.heightAt(x - e, z), this.heightAt(x, z + e) - this.heightAt(x, z - e)) / (2 * e);
+  }
+}
