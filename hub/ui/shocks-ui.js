@@ -99,7 +99,7 @@ export function createShockUi({ st, game, oz, toast, renderAll, setPlaying, open
         more ? h("span", { class: "ex-n", text: `${ex.i + 1} of ${ex.queue.length}` }) : null,
         more ? h("button", { class: "x", title: "Previous", onclick: () => { ex.i = (ex.i + ex.queue.length - 1) % ex.queue.length; showItem(); } }, "‹") : null,
         more ? h("button", { class: "x", title: "Next", onclick: () => { ex.i = (ex.i + 1) % ex.queue.length; showItem(); } }, "›") : null,
-        n.lon != null ? h("button", { class: "ex-map", title: "Show on the map", onclick: () => lookAt(n.lon, n.lat, 800) }, "Show on map") : null,
+        n.lon != null ? h("button", { class: "ex-map", title: "Show on the map", onclick: () => lookAt(n.lon, n.lat, 1400) }, "Show on map") : null,
         h("button", { class: "x", "aria-label": "Close", onclick: () => { ex.hidden = true; renderExplain(); } }, "×")),
       h("div", { class: "ex-hl " + (n.tone || ""), text: n.headline }),
       n.why ? h("div", { class: "ex-why" }, h("b", null, "Why: "), n.why) : null,
@@ -121,7 +121,7 @@ export function createShockUi({ st, game, oz, toast, renderAll, setPlaying, open
       h("div", { class: "dc-head" },
         h("span", { class: "dc-icon", "aria-hidden": "true" }, r.icon),
         h("div", null, h("h2", { text: `${r.title}: ${r.place}` }), h("div", { class: "dim small", text: `${TIER_LABEL[r.tier]} event · your response as ${seatName} · ${facts}` })),
-        h("button", { class: "dc-look", title: "Hide this card and look at the map. Press Decide to bring it back.", onclick: () => { st.deciding = false; root.decision.hidden = true; lookAt(r.lon, r.lat, 700); } }, "Look at the map")),
+        h("button", { class: "dc-look", title: "Hide this card and look at the map. Press Decide to bring it back.", onclick: () => { st.deciding = false; root.decision.hidden = true; lookAt(r.lon, r.lat, 1300); } }, "Look at the map")),
       h("p", { class: "dc-why", text: d.why }),
       chainRow(d.chain),
       h("div", { class: "dc-cards" }, d.cards.map((c) => h("button", { class: "dc-card" + (c.id === d.advice ? " advised" : ""), onclick: () => choose(d, g.seat, c) },
@@ -131,7 +131,7 @@ export function createShockUi({ st, game, oz, toast, renderAll, setPlaying, open
         h("span", { class: "cost", text: c.costBn > 0.05 ? `About $${c.costBn < 10 ? c.costBn.toFixed(1) : Math.round(c.costBn)}bn a year for ${c.months} months` : c.costBn < -0.05 ? `Raises about $${Math.abs(c.costBn).toFixed(1)}bn` : c.cash ? `Cash rate to ${pct(Math.max(0.1, sn.national.cash + c.cash), 2)} today` : "No cost to the Budget" }),
         h("span", { class: "trade", text: c.tradeoff }))))));
     root.decision.hidden = false; root.explain.hidden = true;
-    lookAt(r.lon, r.lat, 1100);
+    lookAt(r.lon, r.lat, 1700);
     root.decision.querySelector(".dc-card.advised, .dc-card")?.focus();
     return true;
   }
@@ -157,7 +157,7 @@ export function createShockUi({ st, game, oz, toast, renderAll, setPlaying, open
     if (!big.length && !small && !bits.length) return null;
     return h("div", { class: "rail" },
       bits.length ? h("div", { class: "rail-out", title: "The Bureau's outlook. El Niño means drier and hotter in the east; La Niña wetter." }, "☁ " + [...new Set(bits)].join(" · ")) : null,
-      big.map((e) => h("button", { class: "rail-ev " + e.tone + (st.side?.type === "event" && st.side.key === e.key ? " sel" : ""), title: "Show on the map and explain", onclick: () => { lookAt(e.lon, e.lat, 800); openSide({ type: "event", key: e.key }); } },
+      big.map((e) => h("button", { class: "rail-ev " + e.tone + (st.side?.type === "event" && st.side.key === e.key ? " sel" : ""), title: "Show on the map and explain", onclick: () => { lookAt(e.lon, e.lat, 1500); openSide({ type: "event", key: e.key }); } },
         h("span", { class: "i", "aria-hidden": "true" }, e.icon), h("span", { class: "t", text: e.title }), h("span", { class: "p", text: e.state === "national" ? "National" : e.place }),
         h("span", { class: "m", text: e.stage === "warning" ? "starting" : e.monthsLeft > 0 ? `${e.monthsLeft} mo` : "easing" }))),
       small ? h("div", { class: "rail-more dim small", text: `and ${small} smaller ${small === 1 ? "event" : "events"} around the country` }) : null);
