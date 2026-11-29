@@ -8,6 +8,62 @@ import { B } from "./terrain.js";
 import { mulberry } from "./geo.js";
 import { makeFading, makeFadingDepth } from "./fade.js";
 import { part, merge } from "./landmarks.js";
+// --- flora agent ---
+import { toXZ } from "./geo.js";
+import { sp, smerge, seasonMaterial, seasonChunks, groundFrame, agRegion, tileLift } from "./season.js";
+import { vineyardWeight } from "./vineyards.js";
+
+// A farm tile (~5 km square): four paddocks, each its own crop on the seasonal calendar (crop slots 0..3, with
+// darker drill rows), boundary and cross fences, and optional parts switched per instance (bit flags in aSeason.z):
+// 1 homestead + machinery shed + silos, 2 windbreak tree line, 4 farm dam, 8 a mob of sheep / cattle, 16 hay bales.
+function farmTileGeo() {
+  const rnd = mulberry(909), parts = [], H = 2.4;
+  // boxes without a bottom (and optionally without ends): nobody sees the underside of a fence or a sheep
+  const tb = (w, h, d, x = 0, y = 0, z = 0, ends = true) => {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(), p = g.attributes.position, keep = [];
+    for (let f = 0; f < 6; f++) { if (f === 3 || (!ends && (f === 0 || f === 1))) continue; for (let v = f * 6; v < f * 6 + 6; v++) keep.push(p.getX(v), p.getY(v), p.getZ(v)); }
+    const o = new THREE.BufferGeometry(); o.setAttribute("position", new THREE.BufferAttribute(new Float32Array(keep), 3)); o.computeVertexNormals();
+    return o.translate(x, y + h / 2, z);
+  };
+  const quads = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  quads.forEach(([qx, qz], slot) => {
+    const cx = qx * H / 2, cz = qz * H / 2, w = H * 0.98;
+    parts.push(sp(new THREE.PlaneGeometry(w, w).rotateX(-Math.PI / 2).translate(cx, 0.0, cz), "#ffffff", slot));
+    const along = slot % 3 === 0, n = 4;
+    for (let i = 0; i < n; i++) {
+      const o = -w / 2 + (i + 0.5) * (w / n);
+      const g = along ? new THREE.PlaneGeometry(w * 0.96, w / n * 0.45) : new THREE.PlaneGeometry(w / n * 0.45, w * 0.96);
+      parts.push(sp(g.rotateX(-Math.PI / 2).translate(cx + (along ? 0 : o), 0.012, cz + (along ? o : 0)), "#e4dfd4", slot));
+    }
+  });
+  const rail = "#a89a7c", t = 0.045, fh = 0.1;
+  for (const z of [-H, 0, H]) parts.push(sp(tb(2 * H, fh, t, 0, 0, z, false).rotateY(0), rail, -1));
+  for (const x of [-H, 0, H]) parts.push(sp(tb(2 * H, fh, t, 0, 0, 0, false).rotateY(Math.PI / 2).translate(x, 0, 0), rail, -1));
+  // 1: homestead, machinery shed, silos (on the corner)
+  const hx = H * 0.62, hz = H * 0.6;
+  parts.push(sp(tb(0.42, 0.18, 0.3, hx, -0.02, hz), "#e8dec6", -3));
+  parts.push(sp(new THREE.ConeGeometry(0.34, 0.16, 4, 1, true).rotateY(Math.PI / 4).scale(1, 1, 0.75).translate(hx, 0.24, hz), "#9a4a32", -3));
+  parts.push(sp(tb(0.5, 0.22, 0.32, hx - 0.62, -0.02, hz + 0.1), "#a9aeb0", -3));
+  parts.push(sp(new THREE.CylinderGeometry(0.17, 0.17, 0.52, 3, 1, true).rotateZ(Math.PI / 2).scale(1, 0.35, 0.95).translate(hx - 0.62, 0.22, hz + 0.1), "#c8ccce", -3));
+  for (let i = 0; i < 2; i++) parts.push(sp(new THREE.CylinderGeometry(0.0, 0.08, 0.5, 5, 1, true).translate(hx + 0.42 + i * 0.18, 0.23, hz - 0.3), "#d9dcd8", -3));
+  parts.push(sp(new THREE.OctahedronGeometry(0.2, 0).scale(1.2, 0.85, 1.1).translate(hx + 0.1, 0.32, hz + 0.34), "#667a4e", -3));
+  // 2: windbreak along the north fence and half the west fence (open cones: four faces each)
+  const tree = (x, z, r) => new THREE.ConeGeometry(r, r * 2.6, 4, 1, true).rotateY(rnd() * 2).translate(x, r * 1.25, z);
+  for (let i = 0; i < 9; i++) parts.push(sp(tree(-H + 0.25 + i * 0.55, -H + 0.12, 0.17 + rnd() * 0.06), i % 2 ? "#5f7a4a" : "#6a8450", -4));
+  for (let i = 0; i < 4; i++) parts.push(sp(tree(-H + 0.12, -H + 0.8 + i * 0.55, 0.16 + rnd() * 0.05), "#62804c", -4));
+  // 4: farm dam with an earth bank
+  parts.push(sp(new THREE.CircleGeometry(0.3, 7).rotateX(-Math.PI / 2).translate(-H * 0.45, 0.03, H * 0.5), "#5f929a", -5));
+  parts.push(sp(new THREE.RingGeometry(0.3, 0.42, 7).rotateX(-Math.PI / 2).translate(-H * 0.45, 0.025, H * 0.5), "#9a8460", -5));
+  // 8: a mob in the first paddock
+  for (let i = 0; i < 6; i++) {
+    const x = -H / 2 + (rnd() - 0.5) * H * 0.7, z = -H / 2 + (rnd() - 0.5) * H * 0.7, r = rnd() * 3, cattle = i >= 4;
+    parts.push(sp(tb(cattle ? 0.2 : 0.15, cattle ? 0.09 : 0.08, cattle ? 0.1 : 0.09, 0, 0.01).rotateY(r).translate(x, 0, z), cattle ? "#6a4630" : "#ece6d6", -6));
+  }
+  // 16: round hay bales in the second paddock
+  for (let i = 0; i < 4; i++) parts.push(sp(new THREE.CylinderGeometry(0.075, 0.075, 0.09, 5, 1, true).rotateZ(Math.PI / 2).translate(H * 0.3 + (i % 2) * 0.32, 0.07, -H * 0.7 + Math.floor(i / 2) * 0.35), "#d4b35e", -7));
+  return smerge(parts);
+}
+// --- end flora agent ---
 
 // board-game scale: real paddocks and homesteads would be invisible at map scale
 const PADDOCK_SIZE = 1.4, STATION_SIZE = 2.1;
@@ -97,6 +153,11 @@ export class Rural {
     this.depth = makeFadingDepth(this.fade);
 
     this.sets = []; this.geos = []; this.counts = { paddocks: 0, stations: 0 }; this.tris = 0;
+    // --- flora agent ---
+    this.farmFade = { value: new THREE.Vector4(380, 760, 0, 0) };
+    const fm = seasonMaterial(this.farmFade, { value: new THREE.Vector2(0, 1) }, "farmtile", { polygonOffset: 1 });
+    this.farmMat = fm.mat; this.farmDepth = fm.depth;
+    // --- end flora agent ---
   }
   _frame(x, z, rot, maxSlope) {
     const T = this.T, e = 1.5;
@@ -124,7 +185,7 @@ export class Rural {
       for (let i = 0; i < Ru.paddocks * 60 && items.length < Ru.paddocks; i++) {
         const k = Math.floor(rnd() * N); if (!cellOK(k)) continue;
         const o = k * 8, south = Math.min(1, Math.max(0, (-21 - T.lat[k]) / 5));   // the wheat-sheep belt is southern
-        const p = (W[o + B.farm] * 1.0 + W[o + B.bush] * 0.12 + W[o + B.coast] * 0.08) * (0.15 + 0.85 * south);
+        const p = (W[o + B.farm] * 1.0 + W[o + B.bush] * 0.12 + W[o + B.coast] * 0.08 + agRegion(T.lon[k], T.lat[k]) * W[o + B.scrub] * 0.75 /* flora agent */) * (0.15 + 0.85 * south);
         if (rnd() > p * p) continue;
         // small clusters of neighbouring paddocks read as a farm
         const n = 1 + Math.floor(rnd() * 2), rot = rnd() * 0.6 - 0.3;
@@ -132,12 +193,14 @@ export class Rural {
           const x = T.X[k] + (rnd() - 0.5) * 5 + j * 2.6 * PADDOCK_SIZE * Math.sin(rot), z = T.Z[k] + (rnd() - 0.5) * 5 + j * 2.6 * PADDOCK_SIZE * Math.cos(rot);
           const key = Math.floor(x / (6.5 * PADDOCK_SIZE)) + "," + Math.floor(z / (2.6 * PADDOCK_SIZE)); if (used.has(key)) continue;
           if (!cellOK(T.indexAt(x, z))) continue;
+          if (vineyardWeight(x, z, 1.3) > 0) continue;   // --- flora agent ---
           const sc = PADDOCK_SIZE * Ru.scale * (0.85 + rnd() * 0.3), q = this._frame(x, z, rot + (rnd() < 0.5 ? Math.PI : 0), 0.12); if (!q) continue;
           used.add(key);
           items.push({ x, y: T.heightAt(x, z) - 0.02, z, s: sc, q, color: new THREE.Color().setScalar(0.9 + rnd() * 0.15) });
         }
       }
       this.paddockXZ = items.map((q) => [q.x, q.z]);
+      if (Ru.farmTiles > 0) this._farmTiles(S, items, rnd);   // --- flora agent ---
       add(paddockGeo(a), items, false);   // fence and animal shadows are sub-pixel: skip the shadow pass
       this.counts.paddocks = items.length * 2;
     }
@@ -158,5 +221,60 @@ export class Rural {
       this.counts.stations = items.length;
     }
   }
+  // --- flora agent --- the wheat-sheep belt as a patchwork of farm tiles
+  _farmTiles(S, paddocks, rnd) {
+    const Ru = S.rural, T = this.T, G = T.G, W = T.weights, N = T.N;
+    this.farmFade.value.set(Ru.farmFadeStartKm ?? 380, Ru.farmFadeEndKm ?? 760, 0, 0);
+    const R = { metropolis: 32, capital: 18, city: 7, town: 3.5 }, csc = S.cities?.scale ?? 1;
+    const towns = (G.places || []).map((p) => { const [x, z] = toXZ(p.lon, p.lat); return [x, z, (R[p.tier] || 3) * csc]; });
+    const near = new Set(); for (const p of paddocks) near.add(Math.floor(p.x / 6) + "," + Math.floor(p.z / 6));
+    const prob = new Float32Array(N); let sum = 0;
+    for (let k = 0; k < N; k++) {
+      if (G.mask[k] < 215 || T.lakeType[k]) continue;
+      const o = k * 8, south = Math.min(1, Math.max(0, (-21.5 - T.lat[k]) / 4.5)), ag = agRegion(T.lon[k], T.lat[k]);
+      // farm colour zone anywhere in the south, plus the scrub / woodland that is really cropped in the known districts
+      const f = W[o + B.farm] * (0.55 + 0.45 * ag) + ag * (W[o + B.scrub] * 0.9 + W[o + B.bush] * 0.75 + W[o + B.desert] * 0.15) - W[o + B.urban] * 2 - W[o + B.alpine];
+      if (f < 0.2) continue;
+      const p = f * f * south * (0.75 + 0.35 * Math.sin(T.lon[k] * 3.1 + T.lat[k] * 2.3));
+      prob[k] = p; sum += p;
+    }
+    const per = Math.min(1, Ru.farmTiles / Math.max(1, sum)), items = [];
+    const sc = Ru.farmScale ?? 1.2;
+    for (let k = 0; k < N; k++) {
+      if (!prob[k] || rnd() > prob[k] * per) continue;
+      const x = T.X[k] + (rnd() - 0.5) * 1.2, z = T.Z[k] + (rnd() - 0.5) * 1.2;
+      if (near.has(Math.floor(x / 6) + "," + Math.floor(z / 6))) continue;
+      if (towns.some(([tx, tz, r]) => (x - tx) ** 2 + (z - tz) ** 2 < r * r)) continue;
+      if (vineyardWeight(x, z, 1.3) > 0) continue;
+      const lon = T.lon[k], lat = T.lat[k], rain = G.rain[k] / 255;
+      // crop mix by district: 0 wheat/barley, 1 canola, 2 pasture, 3 fallow, 4 irrigated
+      const riverina = lon > 144.6 && lon < 147.2 && lat < -33.9 && lat > -35.8;
+      const grazing = rain > 0.58 || (lon > 140.9 && lon < 144.6 && lat < -37.2);
+      const downs = lon > 150.5 && lat > -28.8;
+      const pick = () => {
+        const r = rnd();
+        if (riverina) return r < 0.38 ? 4 : r < 0.68 ? 0 : r < 0.8 ? 1 : r < 0.93 ? 2 : 3;
+        if (grazing) return r < 0.66 ? 2 : r < 0.84 ? 0 : r < 0.92 ? 1 : 3;
+        if (downs) return r < 0.45 ? 0 : r < 0.62 ? 4 : r < 0.85 ? 2 : 3;
+        return r < 0.46 ? 0 : r < 0.64 ? 1 : r < 0.86 ? 2 : 3;
+      };
+      const t = [pick(), pick(), pick(), pick()];
+      let flags = 0;
+      if (rnd() < 0.32) flags |= 1;
+      if (rnd() < 0.55) flags |= 2;
+      if (rnd() < 0.5) flags |= 4;
+      if (t[0] === 2 || rnd() < 0.25) flags |= 8;
+      if (t[1] !== 4 && rnd() < 0.35) flags |= 16;
+      const rot = (rnd() < 0.8 ? 0 : (rnd() - 0.5) * 0.9) + (rnd() < 0.5 ? 0 : Math.PI / 2) + (rnd() - 0.5) * 0.08;
+      const q = groundFrame(T, x, z, rot, 0.14); if (!q) continue;
+      const s = sc * (0.92 + rnd() * 0.16), sx = s * (0.8 + rnd() * 0.45), sz = s * (0.8 + rnd() * 0.45);   // paddock shapes vary per farm
+      items.push({ x, y: tileLift(T, x, z, rot, 2.4 * sx, 2.4 * sz) + 0.05, z, sx, sy: s, sz, q, color: new THREE.Color().setScalar(0.92 + rnd() * 0.14), season: [t[0] + 8 * t[1], t[2] + 8 * t[3], flags, 0] });
+    }
+    if (!items.length) return;
+    if (!this.farmGeo) this.farmGeo = farmTileGeo();
+    const set = seasonChunks(this.group, this.farmGeo, this.farmMat, this.farmDepth, items, this.farmFade, 450, false, Ru.farmThin ?? 0.35);
+    this.sets.push(set); this.tris += set.tris; this.counts.farmTiles = items.length;
+  }
+  // --- end flora agent ---
   update(camPos) { for (const s of this.sets) s.update(camPos); }
 }

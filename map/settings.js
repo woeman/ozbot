@@ -75,6 +75,8 @@ window.OZ_SETTINGS = {
       reliefFar: 0,                // how much more the slope is exaggerated for shading when zoomed right out
       rockTexture: 0,              // crag / banded-rock texture on rugged ground, sized to stay visible at every zoom
       mottle: 0,                   // broad colour mottling so big flat areas are not one flat colour
+      detailHeight: 0,             // km of procedural ridges and gullies added on top of the real elevation (mostly on rugged ground)
+      bump: 0,                     // crinkled micro relief in the shading, sized to the zoom
       lineStyle: "carved",         // "soft" = thin clean lines, "carved" = Vassalia-style dark grooves
       territoryLinePx: 1.6,        // soft style: territory line width (screen pixels, roughly)
       territoryLineDark: 0.22,     // soft style: how much territory lines darken the ground
@@ -95,6 +97,18 @@ window.OZ_SETTINGS = {
       fadeStartKm: 450,     // trees shrink away between start and end camera distance
       fadeEndKm: 900,
       clumping: 0.7,        // 0 = even scatter, 1 = forest clumps
+      // --- flora agent --- dense forest canopy (LODs on top of the single trees above)
+      canopy: 1.0,              // canopy clumps (five crowns each) through the forests, close in (0 = off)
+      canopyMax: 70000,
+      canopyFadeStartKm: 330,   // clumps shrink away between these camera distances
+      canopyFadeEndKm: 650,
+      tufts: 1.0,               // wide low canopy tufts that take over at mid zoom (0 = off)
+      tuftMax: 14000,
+      tuftFadeInKm: 420,        // tufts grow in from this distance ...
+      tuftFadeOutKm: 4500,      // ... and shrink away past this one
+      tuftGrowth: 1.5,          // how much tufts grow with distance, so forests still read zoomed right out
+      farThin: 0.3,             // far chunks of trees / canopy draw only this share of their trees (saves triangles)
+      // --- end flora agent ---
     },
     rocks: { density: 1.0, scale: 1.0, colour: "#a5583a", peaks: 0, peakMinM: 650, peakSpacingKm: 40, peakScale: 1.0, peakColour: "#8e877c",
              // --- landmarks agent ---
@@ -123,6 +137,41 @@ window.OZ_SETTINGS = {
       roofColours: ["#c46a4a", "#d9d2c4", "#8a8f96", "#b5785a", "#e2dccf"],
       // --- landmarks agent --- a skyline token per capital that takes over from the CBD when zoomed out and grows with distance
       heroSkyline: { enabled: true, capitals: true, size: 1.0, growth: 1.0 },
+      // --- cities agent --- building kit, suburbs, towns (see src/cities.js / src/citykit.js)
+      cityTowers: 10,       // towers for the regional cities (Gold Coast x3, Newcastle, Wollongong, Geelong, Townsville, Cairns)
+      midrises: 1.0,        // sandstone / brick / apartment mid-rises around each CBD, per tower
+      cranes: 6,            // construction cranes per metropolis
+      signatures: true,     // Sydney Tower, Crown, Eureka, Australia 108, Q1, Story Bridge, Elizabeth Quay
+      stadiums: true,       // MCG, SCG, Gabba, Optus, Adelaide Oval
+      ports: true,          // wharves, gantry cranes, containers and tanks at the big ports
+      blockKm: 1.25,        // suburban street-block size (before scale)
+      lotFill: 0.9,         // share of house lots that are built on
+      blockPads: true,      // raised lawn / paving pads per block, so streets read between them
+      lawnColour: "#a9ad80",
+      pavingColour: "#c4bba6",
+      terraces: 0.4,        // inner-suburb terrace rows (fewer in QLD)
+      apartments: 0.25,     // inner-suburb walk-up flats
+      queenslanders: 0.6,   // share of QLD / NT houses that are Queenslanders on stilts
+      civic: 1.0,           // schools + ovals, shopping centres, churches, sports grounds
+      parks: 1.0,
+      industry: 1.0,        // warehouses near railways and ports
+      streetTrees: 0.5,
+      jacarandas: 1.0,      // purple jacarandas / red flame trees among the street trees
+      townBlocks: 10,       // house blocks per country town (cities get 4x)
+      mainStreets: true,    // country main street: shops with awnings, corner pub, church, clock tower, water tower
+      silos: 1.0,           // wheatbelt grain silos at towns and hamlets
+      houseFade: 0.7,       // suburban houses fade at this share of the city fade distance (randomised down to 60% of it)
+      townFade: 0.85,
+      midFade: 0.85,        // mid-rises, civic buildings, industry
+      detailFade: 0.6,      // street trees, cranes, ponds
+      windowBands: 1.0,     // day-time window rows on walls
+      roadClearKm: 0.35,    // keep blocks this far off highways, railways and rivers
+      wallColours: ["#ece2c8", "#f2efe6", "#b8664a", "#9a5a44", "#e8d8a8", "#c9c4b8", "#d9a88a", "#efe1c4"],
+      qldWallColours: ["#f4f1ea", "#efe7cf", "#e9e2b8", "#cfe0d0", "#d6e2e8", "#f2e6d8", "#ffffff", "#e8dcc0"],
+      qldRoofColours: ["#8a9096", "#a83a2e", "#4f6b4f", "#b9bec2", "#7a8a7a", "#9a4a3a", "#c9ccc8", "#5a6a78"],
+      terraceColours: ["#d9b38c", "#c98d6a", "#e6d4b8", "#a8644a", "#efe4cc", "#c7b299", "#b9775a", "#ddc9a6"],
+      terraceRoofColours: ["#5a6068", "#6d737a", "#9a4426", "#4a5058", "#7a6a5a", "#8a5a3a", "#646a70", "#b4532d"],
+      // --- end cities agent ---
     },
     landmarks: { uluruScale: 3.0, showOperaHouse: true, showTwelveApostles: true,
                  // --- landmarks agent ---
@@ -152,7 +201,46 @@ window.OZ_SETTINGS = {
       animalScale: 1.0,
       fadeStartKm: 260,       // they shrink away between start and end camera distance
       fadeEndKm: 520,
+      // --- flora agent --- farm tiles: four paddocks each on the crop calendar (stubble, ploughed, green, canola, gold),
+      // fences, windbreaks, dams, homesteads and sheds, sheep and cattle, hay bales
+      farmTiles: 7000,
+      farmScale: 1.2,
+      farmFadeStartKm: 380,
+      farmFadeEndKm: 760,
+      farmThin: 0.35,         // far chunks draw only this share of their farm tiles
+      // --- end flora agent ---
     },
+    // --- flora agent --- flowering and seasonal colour (follows lighting.month)
+    flora: {
+      enabled: true,
+      followSeason: true,     // off = always show the month below
+      showMonth: 10,
+      jacarandas: 2600,       // purple, Oct-Dec: Brisbane, Grafton, Toowoomba, Sydney suburbs ...
+      flameTrees: 500,        // Illawarra flame trees, red, Nov-Dec
+      tropicalFlowers: 900,   // poinciana (red, Nov-Feb) and frangipani in the tropical towns
+      autumnTrees: 1600,      // deciduous gold / red in Bright, Mt Macedon, Hobart, Canberra, Orange ... (Mar-May)
+      wattle: 6000,           // golden wattle, Jul-Sep, all through the settled bush
+      bottlebrush: 5000,      // bottlebrush and grevillea shrubs, red, Sep-Jan
+      desertPea: 2200,        // Sturt's desert pea patches in the arid zone, Jul-Oct
+      wildflowers: 6000,      // WA Mid West everlasting carpets (and the south-west, Flinders), Aug-Oct
+      scale: 1.0,
+      carpetScale: 1.0,
+      carpetGrowth: 1.0,      // ground carpets grow a little with distance so they still read at mid zoom
+      carpetFade: 0.8,        // carpets fade at this share of the flora fade distances
+      fadeStartKm: 500,
+      fadeEndKm: 1000,
+    },
+    vineyards: {
+      enabled: true,
+      density: 1.0,           // share of each wine region planted
+      riverland: true,        // the Riverland (Renmark, Berri, Loxton, Waikerie ...)
+      otherStates: true,      // Hunter, Yarra, Margaret River, Sunraysia, Riverina, Rutherglen, Mudgee, Tamar
+      wineries: 1.0,          // cellar doors and stone sheds between the blocks
+      scale: 1.0,
+      fadeStartKm: 650,
+      fadeEndKm: 1200,
+    },
+    // --- end flora agent ---
     // round 2: lakes and the dressed outback
     outback: {
       lakes: true,            // lake surfaces: fresh water with a shimmer, salt pans as white crust
@@ -306,20 +394,26 @@ window.OZ_SETTINGS = {
         stateColours: { WA: "#c9a65b", NT: "#b5532d", SA: "#8f2a3a", QLD: "#7a1f2a", NSW: "#2f7f8f", VIC: "#23406b", TAS: "#1f5a3a", ACT: "#e8d9b8" },
       },
       biomes: { landSat: 0.82, landDim: 0.95, grain: 0.06, patchwork: 0.45, patchSizeKm: 4, softness: 0.08, zoneNoise: 0.07, duneStreaks: 0.35, colourVariation: 0.03 },
-      terrain: { elevationExaggeration: 14, landLift: 1.2, coastCliff: true, regions: true, regionSource: "sa3", regionSpacingKm: 330,
+      terrain: { elevationExaggeration: 18, landLift: 1.2, coastCliff: true, regions: true, regionSource: "sa3", regionSpacingKm: 330,
                  grooveKm: 9, grooveDepth: 0.5, grooveDark: 0.35, stateWash: 0, borderTint: 0.12, borderBandKm: 14, roughness: 0.95,
-                 reliefShade: 0.85, reliefFar: 7, rockTexture: 0.8, mottle: 0.14,
+                 reliefShade: 0.85, reliefFar: 7, rockTexture: 0.8, mottle: 0.14, detailHeight: 2.2, bump: 0.8,
                  lineStyle: "soft", territoryLinePx: 1.8, territoryLineDark: 0.28, stateLinePx: 3.0, stateLineAlpha: 0.85, stateLineHalo: 0.08 },
       borders: { width: 1.2, opacity: 0, rivers: true, riverWidth: 1.8, roads: true, roadWidth: 1.1 },
-      trees: { density: 1.25, scale: 1.35, clumping: 0.85, fadeStartKm: 750, fadeEndKm: 1500 },
-      rocks: { density: 0.8, peaks: 150, peakMinM: 620, peakSpacingKm: 38, peakScale: 1.25,
-               /* landmarks agent */ ridgePeaks: 750, ridgeMinM: 280, ridgeProminenceM: 130, ridgeSpacingKm: 16, ridgeScale: 1.1, rangeIcons: true, rangeIconScale: 1.0 },
-      cities: { roofs: true, hamlets: 4200, scale: 1.2, metroTowers: 40, brisbaneTowers: 26, capitalTowers: 10, suburbs: 300,
+      trees: { density: 1.25, scale: 1.35, clumping: 0.85, fadeStartKm: 750, fadeEndKm: 1500,
+               /* flora agent */ canopy: 1.0, canopyMax: 75000, canopyFadeStartKm: 340, canopyFadeEndKm: 680, tufts: 1.0, tuftMax: 15000, tuftFadeInKm: 430, tuftFadeOutKm: 4600, tuftGrowth: 1.5 },
+      rocks: { density: 0.8, peaks: 150, peakMinM: 620, peakSpacingKm: 38, peakScale: 0.7,
+               /* landmarks agent */ ridgePeaks: 750, ridgeMinM: 280, ridgeProminenceM: 130, ridgeSpacingKm: 16, ridgeScale: 0.6, rangeIcons: true, rangeIconScale: 1.0 },
+      cities: { hamlets: 4200, scale: 1.2,
+                /* cities agent */ metroTowers: 150, brisbaneTowers: 85, capitalTowers: 45, cityTowers: 12, suburbs: 1300, midrises: 1.0, cranes: 7, townBlocks: 14,
+                houseFade: 0.7, townFade: 0.85, midFade: 0.85, detailFade: 0.6, windowBands: 1.0, streetTrees: 0.55, jacarandas: 1.0, lawnColour: "#a9ad80", pavingColour: "#c4bba6",
                 fadeStartKm: 1100, fadeEndKm: 2000, roofColours: ["#b4532d", "#9a4426", "#c46a4a", "#55606b", "#8a5a3a"],
                 /* landmarks agent */ heroSkyline: { enabled: true, capitals: true, size: 1.0, growth: 1.0 } },
       /* landmarks agent */ landmarks: { showNewLandmarks: true, showReef: true, heroIcons: true, heroScale: 1.0, heroGrowth: 1.0, farFadeKm: 2600, showCanyons: true, showOutbackLandmarks: true, showBigThings: true, showCoastLandmarks: true, showRockClusters: true, rockClusters: 32, rockClusterSize: 1.0 },
       /* landmarks agent */ outback: { lakes: true, lakeShimmer: 1.0, saltPink: 0.8, animals: true, billabongs: 500, dunes: 1100, termites: 1500, boabs: 700, mesas: 130, camels: 100, bores: 340, scale: 1.0, growth: 0.6, fadeScale: 1.0 },
-      /* landmarks agent */ rural: { pastures: true, paddocks: 1500, stations: true, stationCount: 180, stationSpacingKm: 50, scale: 1.0, animalScale: 1.0, fadeStartKm: 280, fadeEndKm: 520 },
+      /* landmarks agent */ rural: { pastures: true, paddocks: 1500, stations: true, stationCount: 180, stationSpacingKm: 50, scale: 1.0, animalScale: 1.0, fadeStartKm: 280, fadeEndKm: 520,
+                                    /* flora agent */ farmTiles: 12000, farmScale: 1.2, farmFadeStartKm: 400, farmFadeEndKm: 800 },
+      /* flora agent */ flora: { enabled: true, followSeason: true, showMonth: 10, jacarandas: 2800, flameTrees: 500, tropicalFlowers: 900, autumnTrees: 1700, wattle: 6000, bottlebrush: 5000, desertPea: 2200, wildflowers: 6500, scale: 1.0, carpetScale: 1.0, carpetGrowth: 0.6, carpetFade: 0.8, fadeStartKm: 520, fadeEndKm: 1050 },
+      /* flora agent */ vineyards: { enabled: true, density: 1.4, riverland: true, otherStates: true, wineries: 1.0, scale: 1.0, fadeStartKm: 650, fadeEndKm: 1200 },
       ocean: { waveStrength: 0.55, shine: 0.9, caustics: 1, glitter: 1, foamWidthKm: 8, depthFalloffM: 1400, reefs: 0.5,
                /* ocean agent */ foamLines: 0.8, whitecaps: 0.35, currents: 0.6, reflection: 0.7, reefShimmer: 0.6, shelfLine: 0.45, moonPath: 1.0, edgeFadeKm: 450 },
       lighting: { timeOfDay: 14.8, month: 3, sunIntensity: 2.6, ambient: 1.0, sunWarmth: 0.55, exposure: 1.05, fogTint: 1, fogDensity: 0.55, fill: 0.35 },

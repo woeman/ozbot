@@ -16,6 +16,10 @@ import { Rural } from "./rural.js";
 import { Outback } from "./outback.js";   // round 2: lakes, desert ornaments
 // --- end landmarks agent ---
 import { Transport } from "./transport.js"; // --- transport agent ---
+// --- flora agent ---
+import { Flora } from "./flora.js";
+import { Vineyards } from "./vineyards.js";
+// --- end flora agent ---
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function deepAssign(dst, src) {
@@ -73,6 +77,10 @@ function main() {
   const outback = new Outback(scene, terrain);
   landmarks.props = props;   // summit flags perch on the stylised peaks
   // --- end landmarks agent ---
+  // --- flora agent ---
+  const flora = new Flora(scene, terrain);
+  const vineyards = new Vineyards(scene, terrain);
+  // --- end flora agent ---
   const borders = new Ribbon(scene, terrain, G.borders, { stepKm: 4, lift: 0.3, order: 3 });
   const riverLines = () => G.rivers.filter((r) => (r.rank ?? 99) <= S.borders.riverMaxRank).map((r) => r.line);
   const rivers = new Ribbon(scene, terrain, riverLines(), { stepKm: 5, lift: 0.15, order: 2 });
@@ -119,6 +127,7 @@ function main() {
     // --- landmarks agent ---
     rural.rebuild(S); outback.rebuild(S); landmarks.rebuild(S);   // all follow the colour zones / peaks / heights
     // --- end landmarks agent ---
+    flora.rebuild(S, props); vineyards.rebuild(S);   // --- flora agent ---
   }
   function buildCities() { cities.rebuild(S); landmarks.rebuild(S); }
   function applyLive() {
@@ -210,10 +219,10 @@ function main() {
     palette: () => { colours(); terrain.applyLines(S); terrain.applyTexture(S); applyLive(); schedule("props", buildProps); },
     biomes: () => { schedule("biomes", () => { biomes(); buildProps(); }); },
     terrain: (k) => {
-      if (["elevationExaggeration", "landLift", "seabedScale", "grooveKm", "grooveDepth", "regions", "regionSource", "regionSpacingKm", "coastCliff", "lineStyle"].includes(k)) schedule("heights", () => { heights(); buildProps(); buildCities(); });
+      if (["elevationExaggeration", "landLift", "seabedScale", "grooveKm", "grooveDepth", "regions", "regionSource", "regionSpacingKm", "coastCliff", "lineStyle", "detailHeight"].includes(k)) schedule("heights", () => { heights(); buildProps(); buildCities(); });
       else if (["stateWash", "borderTint", "borderBandKm", "grooveDark"].includes(k)) colours();
       else if (["territoryLinePx", "territoryLineDark", "stateLinePx", "stateLineAlpha", "stateLineHalo"].includes(k)) terrain.applyLines(S);
-      else if (["reliefShade", "reliefFar", "rockTexture", "mottle"].includes(k)) terrain.applyTexture(S);
+      else if (["reliefShade", "reliefFar", "rockTexture", "mottle", "bump"].includes(k)) terrain.applyTexture(S);
       else applyLive();
     },
     borders: (k) => { if (k === "riverMaxRank") { rivers.lines = riverLines(); rivers.rebuild(); } applyLive(); },
@@ -231,6 +240,10 @@ function main() {
     // --- transport agent ---
     transport: (k) => { if (k === "hideTracksNearHighways") { roads.lines = trackLines(); roads.rebuild(); } applyLive(); },
     // --- end transport agent ---
+    // --- flora agent ---
+    flora: (k) => { if (k !== "followSeason" && k !== "showMonth") schedule("props", buildProps); },
+    vineyards: () => schedule("props", buildProps),
+    // --- end flora agent ---
     quality: (k) => {
       if (k === "shadowMapSize") { sky.sun.shadow.mapSize.set(S.quality.shadowMapSize, S.quality.shadowMapSize); sky.sun.shadow.map?.dispose(); sky.sun.shadow.map = null; }
       applyLive();
@@ -254,6 +267,7 @@ function main() {
   gui.add(top, "download").name("Download settings.js");
   const NAMES = { palette: "Colours", biomes: "Colour zones", terrain: "Terrain & elevation", borders: "Borders & rivers", trees: "Trees", rocks: "Rocks", cities: "Cities", landmarks: "Landmarks", /* landmarks agent */ rural: "Pastures & stations", outback: "Lakes & outback", markers: "Sub-game markers", ocean: "Ocean", lighting: "Time, season & light", camera: "Camera", labels: "Labels", quality: "Performance" };
   NAMES.transport = "Roads, rail & traffic"; // --- transport agent ---
+  NAMES.flora = "Flowers & seasonal colour"; NAMES.vineyards = "Vineyards"; // --- flora agent ---
   const timeCtrls = [];
   for (const cat of Object.keys(S)) {
     if (cat === "label") continue;
@@ -350,6 +364,7 @@ function main() {
     // --- landmarks agent ---
     landmarks.update(ctl.dist); rural.update(camera.position); outback.update(camera.position, dt, S);
     // --- end landmarks agent ---
+    flora.update(camera.position, S); vineyards.update(camera.position);   // --- flora agent ---
     borders.width.value = S.borders.width * THREE.MathUtils.clamp(ctl.dist / 1300, 0.12, 4);
     rivers.width.value = S.borders.riverWidth * THREE.MathUtils.clamp(ctl.dist / 900, 0.12, 3);
     roads.width.value = (S.borders.roadWidth || 1) * THREE.MathUtils.clamp(ctl.dist / 900, 0.15, 2.5);
@@ -382,7 +397,20 @@ function main() {
     ready: true,
   };
   // --- transport agent ---
+  window.oz.cities = cities; // --- cities agent --- (perf probes)
   window.oz.transport = transport;
+  window.oz.triBreak = () => { // per-material visible triangle / mesh breakdown (debug)
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), out = {};
+    scene.traverseVisible((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      if (o.frustumCulled && o.geometry.boundingSphere !== undefined) { const bs = (o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere); if (bs && !fr.intersectsSphere(bs.clone().applyMatrix4(o.matrixWorld))) return; }
+      const g = o.geometry, t = (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1);
+      const key = (o.material.customProgramCacheKey && o.material.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? o.material.customProgramCacheKey() : o.material.type) + ":" + g.attributes.position.count;
+      out[key] = out[key] || [0, 0]; out[key][0] += Math.round(t); out[key][1]++;
+    });
+    return Object.fromEntries(Object.entries(out).sort((a, b) => b[1][0] - a[1][0]).slice(0, 14));
+  };
+  window.oz.floraStats = () => ({ flora: flora.counts, floraTris: Math.round(flora.tris), vines: vineyards.counts, vineTris: Math.round(vineyards.tris), canopy: props.counts.canopy, tufts: props.counts.tufts, farmTiles: rural.counts.farmTiles }); // --- flora agent ---
   window.oz.transportStats = () => ({ ...transport.stats, updateMs: +transport.ms.toFixed(3), hwyTris: transport.hwy.tris, railTris: transport.rail.tris });
   // --- end transport agent ---
   document.getElementById("loading").style.display = "none";

@@ -11,7 +11,8 @@ What the hub relies on, and nothing else:
 - The classic scripts loaded before the bundle: `data/ozdata.js`, `ozregions.js`, `ozregions-sa3.js`,
   `oztransport.js`, `settings.js`.
 - `window.OZ_HUB = true`, which stops the map drawing its own site panel.
-- `window.oz`: `S`, `G`, `markers`, `selectSite`, `setView`, `recolour()`, `ready`.
+- `window.oz`: `S`, `G`, `markers`, `selectSite`, `setView`, `recolour()`, `ready`. (Round 4 also exposes `cities`,
+  `floraStats()` and `triBreak()`; the hub does not use them.)
 - The `oz:site` window event when a marker is chosen.
 - `SITE_STYLE` exported from `src/markers.js`, and state name labels with class `lbl-state`.
 

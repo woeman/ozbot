@@ -15,7 +15,7 @@ export const RANGES = {
   "trees.fadeStartKm": [50, 3000, 10], "trees.fadeEndKm": [100, 4000, 10], "trees.clumping": [0, 1, 0.01],
   "rocks.density": [0, 4, 0.05], "rocks.scale": [0.2, 4, 0.05],
   "cities.scale": [0.3, 3, 0.05], "cities.metroTowers": [0, 300, 1], "cities.brisbaneTowers": [0, 300, 1], "cities.capitalTowers": [0, 150, 1],
-  "cities.suburbs": [0, 2000, 10], "cities.towerHeightKm": [0.5, 20, 0.1], "cities.townHouses": [0, 60, 1], "cities.windowGlow": [0, 3, 0.05],
+  "cities.suburbs": [0, 5000, 10], "cities.towerHeightKm": [0.5, 20, 0.1], "cities.townHouses": [0, 60, 1], "cities.windowGlow": [0, 3, 0.05],
   "cities.fadeStartKm": [50, 4000, 10], "cities.fadeEndKm": [100, 5000, 10],
   "landmarks.uluruScale": [1, 10, 0.1],
   "markers.scale": [0.2, 3, 0.05], "markers.pulse": [0, 3, 0.05],
@@ -28,7 +28,7 @@ export const RANGES = {
   "lighting.timeOfDay": [0, 24, 0.05], "lighting.month": [1, 12.99, 0.01], "lighting.hoursPerSecond": [0, 6, 0.05],
   "lighting.monthsPerMinute": [0, 12, 0.1], "lighting.sunIntensity": [0, 8, 0.05], "lighting.ambient": [0, 4, 0.05],
   "lighting.sunWarmth": [0, 1, 0.01], "lighting.exposure": [0.2, 3, 0.01], "lighting.fogDensity": [0, 1, 0.01], "lighting.nightDarkness": [0, 1, 0.01],
-  "terrain.reliefShade": [0, 3, 0.05], "terrain.reliefFar": [0, 20, 0.5], "terrain.rockTexture": [0, 1.5, 0.05], "terrain.mottle": [0, 0.5, 0.01],
+  "terrain.reliefShade": [0, 3, 0.05], "terrain.reliefFar": [0, 20, 0.5], "terrain.rockTexture": [0, 1.5, 0.05], "terrain.mottle": [0, 0.5, 0.01], "terrain.detailHeight": [0, 8, 0.1], "terrain.bump": [0, 2, 0.05],
   "terrain.territoryLinePx": [0, 6, 0.1], "terrain.territoryLineDark": [0, 1, 0.01], "terrain.stateLinePx": [0, 8, 0.1], "terrain.stateLineAlpha": [0, 1, 0.01], "terrain.stateLineHalo": [0, 0.5, 0.01],
   "camera.minDistKm": [10, 500, 1], "camera.maxDistKm": [1000, 9000, 10], "camera.tiltNearDeg": [15, 89, 0.5], "camera.tiltFarDeg": [15, 89, 0.5],
   "camera.fovDeg": [15, 80, 0.5], "camera.panSpeed": [0.1, 4, 0.05], "camera.zoomSpeed": [0.1, 4, 0.05], "camera.smoothing": [0.01, 0.8, 0.01],
@@ -45,6 +45,23 @@ export const RANGES = {
    "outback.camels": [0, 600, 5], "outback.bores": [0, 1500, 10], "outback.scale": [0.3, 3, 0.05],
   "outback.growth": [0, 2, 0.05], "outback.fadeScale": [0.3, 3, 0.05],
   // --- end landmarks agent ---
+  // --- cities agent ---
+  "cities.cityTowers": [0, 60, 1], "cities.midrises": [0, 4, 0.05], "cities.cranes": [0, 30, 1], "cities.blockKm": [0.6, 3, 0.05], "cities.lotFill": [0, 1, 0.01],
+  "cities.terraces": [0, 1, 0.01], "cities.apartments": [0, 1, 0.01], "cities.queenslanders": [0, 1, 0.01], "cities.civic": [0, 3, 0.05], "cities.parks": [0, 3, 0.05],
+  "cities.industry": [0, 3, 0.05], "cities.streetTrees": [0, 2, 0.05], "cities.jacarandas": [0, 3, 0.05], "cities.townBlocks": [0, 80, 1], "cities.silos": [0, 4, 0.05],
+  "cities.houseFade": [0.1, 1.5, 0.01], "cities.townFade": [0.1, 1.5, 0.01], "cities.midFade": [0.1, 1.5, 0.01], "cities.detailFade": [0.1, 1.5, 0.01],
+  "cities.windowBands": [0, 2, 0.05], "cities.roadClearKm": [0, 2, 0.05],
+  // --- end cities agent ---
+  // --- flora agent ---
+  "trees.canopy": [0, 3, 0.05], "trees.canopyMax": [0, 250000, 1000], "trees.canopyFadeStartKm": [50, 2000, 10], "trees.canopyFadeEndKm": [100, 3000, 10],
+  "trees.tufts": [0, 3, 0.05], "trees.tuftMax": [0, 60000, 500], "trees.tuftFadeInKm": [0, 2000, 10], "trees.tuftFadeOutKm": [500, 9000, 50], "trees.tuftGrowth": [0, 4, 0.05], "trees.farThin": [0.05, 1, 0.01], "rural.farmThin": [0.05, 1, 0.01],
+  "rural.farmTiles": [0, 30000, 100], "rural.farmScale": [0.5, 2.5, 0.05], "rural.farmFadeStartKm": [50, 2000, 10], "rural.farmFadeEndKm": [100, 3000, 10],
+  "flora.showMonth": [1, 12.99, 0.01], "flora.jacarandas": [0, 12000, 50], "flora.flameTrees": [0, 5000, 25], "flora.tropicalFlowers": [0, 6000, 25],
+  "flora.autumnTrees": [0, 8000, 50], "flora.wattle": [0, 30000, 100], "flora.bottlebrush": [0, 30000, 100], "flora.desertPea": [0, 15000, 50],
+  "flora.wildflowers": [0, 30000, 100], "flora.scale": [0.2, 3, 0.05], "flora.carpetScale": [0.2, 4, 0.05], "flora.carpetGrowth": [0, 4, 0.05],
+  "flora.carpetFade": [0.2, 2, 0.05], "flora.fadeStartKm": [50, 3000, 10], "flora.fadeEndKm": [100, 4000, 10],
+  "vineyards.density": [0, 1.5, 0.01], "vineyards.wineries": [0, 4, 0.05], "vineyards.scale": [0.4, 2.5, 0.05], "vineyards.fadeStartKm": [50, 3000, 10], "vineyards.fadeEndKm": [100, 4000, 10],
+  // --- end flora agent ---
   "quality.maxPixelRatio": [0.5, 3, 0.05], "quality.shadowMapSize": [512, 4096, 512],
   // --- transport agent ---
   "transport.highwayWidth": [0, 4, 0.05], "transport.highwayOpacity": [0, 1, 0.01], "transport.railWidth": [0, 4, 0.05], "transport.railOpacity": [0, 1, 0.01],
