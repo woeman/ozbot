@@ -51,6 +51,7 @@ window.OZ_SETTINGS = {
       alpineStartM:  1050,     // metres; above this = alpine
       coastWidthKm:  8,        // sand strip width
       softness:      0.05,     // how soft the colour zone edges are
+      grassDowns:    1,        // open Mitchell grass downs on the Barkly Tableland and central-west QLD (0 = off)
       zoneNoise:     0.07,     // wobble on zone edges so they are not smooth contours
       colourVariation: 0.06,   // small brightness speckle
       patchwork:     0.6,      // farm paddock contrast (0 = none)
@@ -91,6 +92,7 @@ window.OZ_SETTINGS = {
     },
     borders: { width: 3.5, opacity: 0.9, rivers: true, riverWidth: 1.6, riverMaxRank: 9, roads: false, roadWidth: 1.1 },
     trees: {
+      nearCropScale: 0.5,   // trees beside crop fields and in farm country are drawn this much smaller
       density: 1.0,         // multiplier
       maxCount: 90000,
       scale: 1.0,

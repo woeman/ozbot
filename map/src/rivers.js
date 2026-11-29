@@ -13,7 +13,7 @@ const STEP = 1.2;   // km between ribbon samples
 // class -> [half width at the mouth (km, close zoom), carve depth, riparian radius km, riparian weight]
 const CLS = { 1: [0.62, 0.34, 10, 0.85], 2: [0.46, 0.24, 7.5, 0.65], 3: [0.32, 0.15, 5.5, 0.45] };
 // estuaries, harbours and coastal lagoons the 6 km grid cannot hold: [name, half width km, flow, line]
-const ESTUARIES = [
+export const ESTUARIES = [
   ["Port Jackson", 1.3, 0, [[151.0, -33.826], [151.06, -33.836], [151.12, -33.843], [151.17, -33.848], [151.2, -33.853], [151.215, -33.857], [151.235, -33.856], [151.255, -33.847], [151.272, -33.838], [151.29, -33.833], [151.31, -33.834]]],
   ["North Harbour", 0.55, 0, [[151.258, -33.846], [151.268, -33.825], [151.278, -33.807], [151.287, -33.8]]],
   ["Broken Bay", 0.9, 0, [[151.2, -33.53], [151.25, -33.55], [151.3, -33.57], [151.33, -33.575]]],

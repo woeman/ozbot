@@ -172,7 +172,7 @@ export class Props {
             const x = T.X[k] + (rnd() - 0.5) * dx, z = T.Z[k] + (rnd() - 0.5) * dz;
             const y = T.heightAt(x, z);
             if (y > 0.05 && !(kind !== "shrub" && (W[k * nb + B.urban] > 0.25 || (clr(x, z) && (rnd() < 0.85 || cropCover(T, S, x, z)))))) {   // flora agent: clearings, none in the suburbs
-              const sc = base[kind] * Tr.scale * (0.65 + rnd() * 0.7);
+              const sc = base[kind] * Tr.scale * (0.65 + rnd() * 0.7) * (kind === "shrub" ? 1 : cropCover(T, S, x, z, 5) ? (Tr.nearCropScale ?? 0.5) : 1 - (1 - (Tr.nearCropScale ?? 0.5)) * Math.min(1, Math.max(W[k * nb + B.farm] * 1.5, agRegion(T.lon[k], T.lat[k]))));   // smaller shade trees beside crop fields
               const pal = cols[kind];
               const c = pal[Math.floor(rnd() * pal.length)].clone().multiplyScalar(0.85 + rnd() * 0.3);
               kinds[kind].push({ x, y: y - 0.05, z, sx: sc, sy: sc * (0.85 + rnd() * 0.35), sz: sc, rot: rnd() * 6.28, color: c });
@@ -316,7 +316,7 @@ export class Props {
           if (rnd() < Math.min(1, e)) {
             const x = T.X[k] + (rnd() - 0.5) * dx, z = T.Z[k] + (rnd() - 0.5) * dz, y = T.heightAt(x, z);
             if (y > 0.1 && !clr(x, z)) {
-              const sc = 2.85 * Tr.scale * (0.8 + rnd() * 0.38);
+              const sc = 2.85 * Tr.scale * (0.8 + rnd() * 0.38) * (cropCover(T, S, x, z, 5) ? (Tr.nearCropScale ?? 0.5) : 1 - (1 - (Tr.nearCropScale ?? 0.5)) * 0.8 * agRegion(T.lon[k], T.lat[k]));
               const c = pal[Math.floor(rnd() * pal.length)].clone().lerp(new THREE.Color("#6f7f5f"), alp * 0.5).multiplyScalar(0.82 + rnd() * 0.26);
               canopy.push({ x, y: y - 0.08, z, sx: sc, sy: sc * (0.85 + rnd() * 0.3), sz: sc, rot: rnd() * 6.28, color: c });
             }

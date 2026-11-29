@@ -19,6 +19,14 @@ export function regionIdArray(RG) {
   const u8 = b64bytes(RG.region);
   return RG.idBytes === 2 ? new Uint16Array(u8.buffer) : u8;
 }
+// Mitchell grass downs: soft ellipses [lon, lat, rLon, rLat]
+const DOWNS = [[136.0, -18.9, 2.6, 1.7], [134.4, -17.6, 1.0, 0.8], [143.0, -21.6, 2.2, 2.2], [141.6, -19.9, 1.3, 1.0], [144.6, -23.9, 1.2, 1.0]];
+function downsAt(lon, lat, n) {
+  let w = 0;
+  for (const [x, y, rx, ry] of DOWNS) { const d = Math.hypot((lon - x) / rx, (lat - y) / ry) + n * 0.25; w = Math.max(w, 1 - smooth(0.7, 1.05, d)); }
+  return w;
+}
+
 export class Terrain {
   constructor(G) {
     this.G = G;
@@ -450,6 +458,7 @@ export class Terrain {
     const soft = Math.max(0.005, Bs.softness);
     const st = (a, x) => smooth(a - soft, a + soft, x);
     const urban = this._urbanField();
+    const gd = Bs.grassDowns ?? 1;
     for (let k = 0; k < this.N; k++) {
       const o = k * NB;
       for (let c = 0; c < NB; c++) W[o + c] = 0;
@@ -476,6 +485,12 @@ export class Terrain {
       W[o + B.alpine] = a * (1 - u);
       W[o + B.coast] = cst * (1 - a) * (1 - u);
       W[o + B.urban] = u;
+      // Mitchell grass downs (Barkly Tableland, central-west QLD): open, near-treeless gold-grey grassland
+      const dn = gd > 0 ? downsAt(this.lon[k], lat, this.noise2[k]) * gd : 0;
+      if (dn > 0) {
+        const mv = (W[o + B.bush] + W[o + B.tropical] + W[o + B.farm]) * dn;
+        W[o + B.bush] *= 1 - dn; W[o + B.tropical] *= 1 - dn; W[o + B.farm] *= 1 - dn; W[o + B.scrub] += mv;
+      }
     }
   }
 
