@@ -25,6 +25,13 @@ Option D is modelled on the Vassalia board, which Will shared as the target look
 
 `screenshots/vassalia-vs-D.png` puts three Vassalia views next to the closest D views. All the new effects are sliders too: Terrain → regions, grooves and coast cliff; Rocks → peaks; Cities → hamlets and roofs; Borders → roads; Ocean → caustics and glitter. You can therefore add any of them to options A to C.
 
+### Look (round 3)
+- **Scrolling zooms** with a mouse wheel and a trackpad (Camera → `trackpadPan` turns two-finger scroll back into panning).
+- **Soft border lines:** territories are thin, even-width darkenings of the ground and states a fine brown line with a faint halo (Terrain → `lineStyle`: "soft", or "carved" for the old Vassalia grooves).
+- **Gentler palette** (less saturated, lighter) and **terrain texture that scales with zoom:** relief shading exaggerated more the further out you are, crag and banded-rock texture on rugged ground, and a broad mottle (Terrain → `reliefShade`, `reliefFar`, `rockTexture`, `mottle`).
+- **Ocean:** six travelling swells that fade before they alias, a sun and moon glitter path, sky reflection, lapping shoreline foam, reef shimmer, drifting deep currents, a faint shelf contour, and no hard edge where the data ends (Ocean panel).
+- **Lakes and outback** (new panel): fresh lakes with shimmer, salt pans with pink patches, dunes and spinifex, desert oaks, termite mounds, Kimberley boabs, mesas, camels, emus and roos, bores and billabongs. About 30 more hero landmarks (Kings Canyon, Karijini, Katherine Gorge, Wilpena Pound, Devils Marbles, the Pinnacles, Coober Pedy, the Big Things, the Whitsundays and more) plus 32 rock-country clusters that stay readable at full zoom-out.
+
 ### Ornaments
 - **Hero icons that grow as you zoom out,** so they read on the whole-continent view: skyline tokens for the capitals (they take over as the real CBD towers fade), Uluru, the Bungle Bungles, a reef cay and board-game mountain tiles on the highest ground of ten named ranges. Second-tier icons (Kata Tjuta, Twelve Apostles, Parliament House, Wave Rock, the Super Pit, Port Hedland) shrink away beyond about 2,500 km. Close-up only: the Opera House and Bridge, Snowy Hydro, summit flags on Kosciuszko and Cradle Mountain, the Daintree, the Big Banana, Byron lighthouse and the Three Sisters. All icons are one mesh and one draw call. Settings: Landmarks, Cities → `heroSkyline`, Rocks → `ranges...`.
 - **Mountain ranges:** extra ridge-aware peaks along real crests (Rocks → `ridgePeaks`).
@@ -90,6 +97,8 @@ screenshots/        option comparison + extras
 - three.js (MIT), lil-gui (MIT), esbuild (MIT).
 
 ## Rough edges
+
+- **Salt lakes and small lakes are blocky** at close zoom, because they follow the 6 km grid.
 
 - **Traffic is toy-like:** rail is single track, so opposing trains pass through each other; vehicles turn round at route ends by shrinking away; Natural Earth has no rail past Katherine, so the Ghan stops there.
 - **The Snowy and Victorian Alps are crowded with peaks** in option D. Lower Rocks → `ridgePeaks` or `peakScale` if it is too much.

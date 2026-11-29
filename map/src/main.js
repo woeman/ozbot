@@ -13,6 +13,7 @@ import { camUniform, nightUniform } from "./fade.js";
 import { RANGES } from "./ranges.js";
 // --- landmarks agent ---
 import { Rural } from "./rural.js";
+import { Outback } from "./outback.js";   // round 2: lakes, desert ornaments
 // --- end landmarks agent ---
 import { Transport } from "./transport.js"; // --- transport agent ---
 
@@ -69,6 +70,7 @@ function main() {
   const landmarks = new Landmarks(scene, terrain);
   // --- landmarks agent ---
   const rural = new Rural(scene, terrain);
+  const outback = new Outback(scene, terrain);
   landmarks.props = props;   // summit flags perch on the stylised peaks
   // --- end landmarks agent ---
   const borders = new Ribbon(scene, terrain, G.borders, { stepKm: 4, lift: 0.3, order: 3 });
@@ -115,7 +117,7 @@ function main() {
   function buildProps() {
     props.rebuild(S, S.lighting.month);
     // --- landmarks agent ---
-    rural.rebuild(S); landmarks.rebuild(S);   // both follow the colour zones / peaks
+    rural.rebuild(S); outback.rebuild(S); landmarks.rebuild(S);   // all follow the colour zones / peaks / heights
     // --- end landmarks agent ---
   }
   function buildCities() { cities.rebuild(S); landmarks.rebuild(S); }
@@ -205,11 +207,13 @@ function main() {
   // ----- GUI -----
   const gui = new GUI({ title: "Map style settings (H to hide)", width: 320 });
   const handlers = {
-    palette: () => { colours(); applyLive(); schedule("props", buildProps); },
+    palette: () => { colours(); terrain.applyLines(S); terrain.applyTexture(S); applyLive(); schedule("props", buildProps); },
     biomes: () => { schedule("biomes", () => { biomes(); buildProps(); }); },
     terrain: (k) => {
-      if (["elevationExaggeration", "landLift", "seabedScale", "grooveKm", "grooveDepth", "regions", "regionSource", "regionSpacingKm", "coastCliff"].includes(k)) schedule("heights", () => { heights(); buildProps(); buildCities(); });
+      if (["elevationExaggeration", "landLift", "seabedScale", "grooveKm", "grooveDepth", "regions", "regionSource", "regionSpacingKm", "coastCliff", "lineStyle"].includes(k)) schedule("heights", () => { heights(); buildProps(); buildCities(); });
       else if (["stateWash", "borderTint", "borderBandKm", "grooveDark"].includes(k)) colours();
+      else if (["territoryLinePx", "territoryLineDark", "stateLinePx", "stateLineAlpha", "stateLineHalo"].includes(k)) terrain.applyLines(S);
+      else if (["reliefShade", "reliefFar", "rockTexture", "mottle"].includes(k)) terrain.applyTexture(S);
       else applyLive();
     },
     borders: (k) => { if (k === "riverMaxRank") { rivers.lines = riverLines(); rivers.rebuild(); } applyLive(); },
@@ -219,6 +223,7 @@ function main() {
     landmarks: () => schedule("cities", buildCities),
     // --- landmarks agent ---
     rural: (k) => { if (k.startsWith("fade")) rural.fade.value.set(S.rural.fadeStartKm, S.rural.fadeEndKm); else schedule("rural", () => rural.rebuild(S)); },
+    outback: (k) => { if (k !== "lakeShimmer") schedule("outback", () => outback.rebuild(S)); },
     // --- end landmarks agent ---
     ocean: () => applyLive(),
     lighting: (k) => { if (k === "month") colours(); },
@@ -247,7 +252,7 @@ function main() {
   gui.add(top, "reset").name("Reset to option");
   gui.add(top, "copy").name("Copy settings (JSON)");
   gui.add(top, "download").name("Download settings.js");
-  const NAMES = { palette: "Colours", biomes: "Colour zones", terrain: "Terrain & elevation", borders: "Borders & rivers", trees: "Trees", rocks: "Rocks", cities: "Cities", landmarks: "Landmarks", /* landmarks agent */ rural: "Pastures & stations", markers: "Sub-game markers", ocean: "Ocean", lighting: "Time, season & light", camera: "Camera", labels: "Labels", quality: "Performance" };
+  const NAMES = { palette: "Colours", biomes: "Colour zones", terrain: "Terrain & elevation", borders: "Borders & rivers", trees: "Trees", rocks: "Rocks", cities: "Cities", landmarks: "Landmarks", /* landmarks agent */ rural: "Pastures & stations", outback: "Lakes & outback", markers: "Sub-game markers", ocean: "Ocean", lighting: "Time, season & light", camera: "Camera", labels: "Labels", quality: "Performance" };
   NAMES.transport = "Roads, rail & traffic"; // --- transport agent ---
   const timeCtrls = [];
   for (const cat of Object.keys(S)) {
@@ -258,7 +263,8 @@ function main() {
       const v = obj[key];
       if (v && typeof v === "object") { const sub = folder.addFolder(key); sub.close(); for (const k2 of Object.keys(v)) add(sub, v, k2, path + "." + k2); return; }
       let c;
-      if (path === "terrain.regionSource") c = folder.add(obj, key, { "ABS SA3 (fine, ~170)": "sa3", "ABS SA4 (coarse, 50)": "abs", "Generated around towns": "towns" });
+      if (path === "terrain.lineStyle") c = folder.add(obj, key, { "Soft thin lines": "soft", "Carved grooves (Vassalia)": "carved" });
+      else if (path === "terrain.regionSource") c = folder.add(obj, key, { "ABS SA3 (fine, ~170)": "sa3", "ABS SA4 (coarse, 50)": "abs", "Generated around towns": "towns" });
       else if (typeof v === "string" && v.startsWith("#")) c = folder.addColor(obj, key);
       else if (typeof v === "boolean") c = folder.add(obj, key);
       else if (typeof v === "number") { const r = RANGES[path] || [0, v * 3 || 1, (v * 3 || 1) / 100]; c = folder.add(obj, key, r[0], r[1], r[2]); }
@@ -339,9 +345,10 @@ function main() {
     ocean.uniforms.uTime.value = time;
     terrain.uniforms.uCamDist.value = ctl.dist; terrain.uniforms.uNight.value = env.night;
     ocean.uniforms.uCam.value.copy(camera.position);
+    ocean.update(env, camera.position, ctl.target); // --- ocean agent ---
     props.update(camera.position); cities.update(camera.position);
     // --- landmarks agent ---
-    landmarks.update(ctl.dist); rural.update(camera.position);
+    landmarks.update(ctl.dist); rural.update(camera.position); outback.update(camera.position, dt, S);
     // --- end landmarks agent ---
     borders.width.value = S.borders.width * THREE.MathUtils.clamp(ctl.dist / 1300, 0.12, 4);
     rivers.width.value = S.borders.riverWidth * THREE.MathUtils.clamp(ctl.dist / 900, 0.12, 3);
@@ -369,7 +376,7 @@ function main() {
   window.oz = {
     S, setView, applyPreset, camera: ctl, renderer,
     markers, labels, terrain, G, selectSite, recolour: () => colours(), // hooks for the hub (map/ in the ozbot repo)
-    stats: () => ({ trees: props.counts, buildings: cities.count, /* landmarks agent */ ornaments: { heroIcons: landmarks.icons.length, heroTris: landmarks.tris, ridgePeaks: props.ridgeCount || 0, ...rural.counts, ruralTris: Math.round(rural.tris) }, tris: renderer.info.render.triangles, calls: renderer.info.render.calls }),
+    stats: () => ({ trees: props.counts, buildings: cities.count, /* landmarks agent */ ornaments: { heroIcons: landmarks.icons.length, heroTris: landmarks.tris, ridgePeaks: props.ridgeCount || 0, ...rural.counts, ruralTris: Math.round(rural.tris), outback: outback.counts, outbackTris: Math.round(outback.tris) }, tris: renderer.info.render.triangles, calls: renderer.info.render.calls }),
     lookAt: (lon, lat, dist, yaw = 0, tilt = 0) => { const [x, z] = toXZ(lon, lat); ctl.flyTo(x, z, dist, yaw); ctl.goalTilt = tilt; ctl.snap(); },
     set: (path, value) => { const ks = path.split("."); let o = S; while (ks.length > 1) o = o[ks.shift()]; o[ks[0]] = value; handlers[path.split(".")[0]]?.(ks[0]); },
     ready: true,
