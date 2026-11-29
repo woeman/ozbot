@@ -8,7 +8,10 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
   page.setDefaultTimeout(120000);                 // software rendering is slow
-  const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => {
+    // The hub probes for a local copy of the farm (farm/present.js); a miss is expected when there is none.
+    if (m.type() === "error" && !/farm\/present\.js$/.test(m.location().url || "")) errors.push(m.text());
+  });
   const shot = async (name) => { if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: path.join(shots, name + ".png") }); } };
   await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new&seed=7");
   await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
@@ -125,7 +128,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await shot("13-observe");
   await page.evaluate(() => window.hub.setPlaying(false));
 
-  assert.deepEqual(errors, [], "no page errors");
+  assert.deepEqual(errors, [], "no page errors: " + errors.join(" | "));
   await browser.close();
   console.log("browser smoke test passed");
 })().catch((e) => { console.error(e); process.exit(1); });
