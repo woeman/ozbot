@@ -3004,7 +3004,7 @@ function pilotBefore(g) {
   const f = S.flock;
   if (g.moy() === 4 && f.ewes < f.target * 0.9 && S.cash > 6e4) g.buyEwes(Math.min(f.target - f.ewes, Math.floor((S.cash - 3e4) / (g.ewePrice() * 1.04))));
   for (const c of GRAINS) {
-    const s = S.silo[c], keep = c === "barley" ? 60 : 0;
+    const s = S.silo[c], keep = c === "barley" ? 25 : 0;
     if (s.t > keep && (g.basis(c) === 0 || S.cash < 0)) g.sellGrain(c, s.t - keep);
   }
   const lab = g.labourNow();
@@ -3060,8 +3060,9 @@ var DOWNS_SOILS = { creek: "Black alluvial clay", redgum: "Black cracking clay",
 var REGION_PX = { canola: 480, lamb: 760, wool: 2.75 };
 var REGION_INDEX = { lamb: "beef", wool: "beef" };
 var REGION_BLOCKED_EVENTS = ["lambdeal", "mulesing", "coldsnap"];
-var OPENING_COWS = 220;
-var STOCK_TRADE = { lots: [10, 25, 50], floor: 30, target: [80, 420, 10] };
+var OPENING_COWS = 70;
+var OPENING_CROPPED = { tophill: { last: ["barley", "wheat"], moisture: 42, sinceHarvest: 4 } };
+var STOCK_TRADE = { lots: [5, 10, 25], floor: 10, target: [20, 260, 5] };
 var applied = false;
 function applyRegion() {
   if (applied) return;
@@ -3271,8 +3272,8 @@ var PHRASES = [
   ["Lambing starts in August", "Calving starts in August"],
   ["Lambs add value as they are born and grow", "Calves add value as they are born and grow"],
   ["Last month to sell lambs before the April hogget sale", "Last month to sell early before the April weaner sale"],
-  ["There are 1,600 Merino ewes on Top Hill and Stony Rise", "There are 220 Droughtmaster cows on Top Hill and Stony Rise"],
-  ["1,600 Merino ewes", "220 Droughtmaster cows"],
+  ["There are 1,600 Merino ewes on Top Hill and Stony Rise", "There are 70 Droughtmaster cows on Stony Rise"],
+  ["1,600 Merino ewes", "70 Droughtmaster cows"],
   ["Merino flock, non-mulesed", "Droughtmaster herd"],
   ["Merino flock, mulesed", "Droughtmaster herd"],
   ["Wool, greasy", "Cattle, liveweight"],
@@ -3366,7 +3367,7 @@ var PX_BASE2 = { ...Object.fromEntries(Object.entries(newState(1).px).map(([k, p
 var HUB_OWNED_EVENTS = ["fert-spike", "corridor", "bumper", "tariff", "strike", "recession", "oil", "fxslump", "writeoff", "takeover"];
 var NEVER = 1e9;
 var NORMAL_FARM_SPREAD = 3.4;
-var NORMAL_OUTPUT = 115e4;
+var NORMAL_OUTPUT = 125e4;
 var hubIndex = (e, k) => e.px[REGION_INDEX[k] || k] ?? 1;
 var ENSO = (e) => e > 0.5 ? "elnino" : e < -0.5 ? "lanina" : "neutral";
 var num = (x, d) => typeof x === "number" && Number.isFinite(x) ? x : d;
@@ -3609,7 +3610,7 @@ function buildReport(g, R) {
   const S = g.S, L = S.link, f = monthFlows(g, R.t);
   const output = f.production + f.stockSales - f.stockBought;
   L.out.push(round(output / L.level));
-  if (L.out.length > 12) L.out.shift();
+  if (L.out.length > 24) L.out.shift();
   const year = L.out.reduce((a, b) => a + b, 0) * 12 / L.out.length;
   const activity = L.out.length < 12 ? 0 : clamp2(year / NORMAL_OUTPUT - 1, -1, 1);
   const casual = Math.round((R.wages - 5500 - S.staff.farmhand * 5600 * S.macro.wageIdx - S.staff.agronomist * 1900 - S.staff.manager * 5100 * S.macro.wageIdx) / (7200 * S.macro.wageIdx));
@@ -3651,6 +3652,10 @@ function openFarm({ seed = 20270301, name = "Kurrajong Downs", economy }) {
     S.px[k].base = PX_BASE2[k] * hubIndex(economy, k);
   }
   S.flock.ewes = S.flock.target = OPENING_COWS;
+  for (const id in OPENING_CROPPED) {
+    const p = S.paddocks.find((x) => x.id === id);
+    if (p) Object.assign(p, { use: "fallow" }, OPENING_CROPPED[id]);
+  }
   g.openingBooks();
   g.setEnso();
   S.newConcepts = [];
