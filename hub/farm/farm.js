@@ -24,7 +24,13 @@ export class Farm {
     this.seed = seed; this.game = null; this.generation = 0; this.mode = "auto"; this.played = null; this.note = null;
     if (save && save.state) {
       if (save.v > FARM_SAVE_VERSION) throw new Error("This save has a newer farm than this version of the hub.");
-      this.game = loadFarm(save.state); this.generation = save.generation || 0;
+      this.generation = save.generation || 0;
+      try { this.game = loadFarm(save.state); }
+      catch (e) {
+        // A farm saved while it was still a sheep farm cannot be carried over. A new one opens in its place.
+        if (!/Darling Downs/.test(String(e && e.message))) throw e;
+        this.generation += 1; this.note = "The farm has moved to cattle and cropping on the Darling Downs, so it starts again.";
+      }
     }
   }
   get report() { return this.game ? this.game.S.link.last : null; }

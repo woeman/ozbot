@@ -4,7 +4,7 @@ An Australian economic multi-simulator: one shared economy, a 3D map of Australi
 Treasurer and Reserve Bank seats, and five business sub-games.
 
 This repository holds the **map hub**. It covers milestones 2 and 3 of the build: the map, the monthly clock and
-the two national seats, with the first business connected: Kurrajong Downs, the farm at Dalby (milestone 3).
+the two national seats, with the first business connected: Kurrajong Downs, a cattle and cropping farm at Dalby on the Darling Downs (milestone 3).
 The other four businesses are on the map but not yet playable.
 
 ## Play it

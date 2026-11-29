@@ -36,6 +36,7 @@ export function farmPanel(game, { onPlay }) {
   if (d.stock.young) row(d.stock.youngName, count(d.stock.young));
   row("In the ground", d.inGround.length ? d.inGround.map((c) => `${c.crop} ${count(c.ha)} ha`).join(", ") : "Nothing sown");
   if (d.grainStored > 0) row("Grain in the silos", `${count(d.grainStored)} t`);
+  if (d.prices && d.prices.weaner) row("Weaners at the saleyards", `$${count(d.prices.weaner)} a head`);
   row("People employed", String(d.staff));
   if (r) {
     row(`Rain in ${r.month}`, `${r.weather.rain} mm (${r.weather.normal} is normal)`);

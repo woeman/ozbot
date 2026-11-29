@@ -2982,12 +2982,14 @@ var CHOICE = {
   droughtloan: (g) => g.S.cash < 15e4 ? 0 : 1
 };
 var CASH_BUFFER = 25e4;
+var MIN_PROFILE = 40;
 function pilotBefore(g) {
   const S = g.S;
   if (S.over) return;
   const open = Object.keys(CROPS).filter((c) => g.canSow(c));
   if (open.length) for (const p of g.active()) {
     if (p.crop || p.order || p.use === "pasture") continue;
+    if (p.moisture < MIN_PROFILE) continue;
     let best = null, bv = -Infinity, bn = 0;
     for (const c of open) {
       const n = Math.min(120, g.optimalN(p, c)), v = g.gm(p, c, n);
@@ -3043,14 +3045,329 @@ function pilotAfter(g, R) {
   }
 }
 
+// js/linked/region.js
+var clamp3 = (x, a, b) => Math.max(a, Math.min(b, x));
+var REGION = { id: "darling-downs", name: "Darling Downs", town: "Dalby", state: "Queensland" };
+var DALBY_RAIN = [88, 76, 58, 32, 36, 34, 32, 26, 32, 62, 74, 96];
+var PASTURE_GROWTH = [1.25, 1.2, 1, 0.8, 0.55, 0.4, 0.4, 0.45, 0.7, 0.95, 1.1, 1.2];
+var DOWNS_CROPS = {
+  wheat: { sow: [4, 5, 6], grow: 6, yPot: 4.2, water: 370, cost: 330 },
+  barley: { sow: [4, 5, 6], grow: 5, yPot: 4.5, water: 330, cost: 305 },
+  canola: { name: "Chickpeas", sow: [4, 5], grow: 5, yPot: 2, water: 320, cost: 395, frost: 0.9, colour: "#b9a56a" },
+  sorghum: { sow: [9, 10, 11], grow: 5, yPot: 4.8, water: 430, cost: 345 }
+};
+var DOWNS_SOILS = { creek: "Black alluvial clay", redgum: "Black cracking clay", windmill: "Brigalow clay", tophill: "Red-brown loam", stony: "Shallow basalt ridge", back: "Brigalow clay", kelly: "Grey cracking clay" };
+var REGION_PX = { canola: 480, lamb: 760, wool: 2.75 };
+var REGION_INDEX = { lamb: "beef", wool: "beef" };
+var REGION_BLOCKED_EVENTS = ["lambdeal", "mulesing", "coldsnap"];
+var OPENING_COWS = 220;
+var STOCK_TRADE = { lots: [10, 25, 50], floor: 30, target: [80, 420, 10] };
+var applied = false;
+function applyRegion() {
+  if (applied) return;
+  applied = true;
+  for (let i = 0; i < 12; i++) RAIN_MEAN[i] = DALBY_RAIN[i];
+  for (const k in DOWNS_CROPS) Object.assign(CROPS[k], DOWNS_CROPS[k]);
+  for (const p of PADDOCKS) if (DOWNS_SOILS[p.id]) p.soilType = DOWNS_SOILS[p.id];
+  const cov = EVENTS.find((e) => e.id === "covenant");
+  if (cov) cov.choices = (g) => {
+    const n = Math.max(0, Math.min(Math.round(g.S.flock.ewes * 0.3), g.S.flock.ewes - STOCK_TRADE.floor));
+    return [
+      { label: `Sell ${n} cows and put it against the mortgage`, sub: `Raises about $${Math.round(n * g.ewePrice() * 0.96).toLocaleString("en-AU")}`, act: (g2) => {
+        const before = g2.S.cash;
+        g2.sellEwes(n);
+        g2.repay("mortgage", g2.S.cash - before);
+      } },
+      { label: "Tell Diane you'll trade out of it", sub: "No change. Risky if the season turns." }
+    ];
+  };
+}
+var CattleMethods = {
+  get stockTrade() {
+    return STOCK_TRADE;
+  },
+  ewePrice() {
+    return this.lambPrice() * 1.45;
+  },
+  // A cow is about ten dry sheep equivalents. A calf eats little until it is weaned.
+  dse() {
+    const f = this.S.flock;
+    return f.ewes * 10 + f.lambs * (f.lambAge < 3 ? 1.5 : f.lambAge < 6 ? 3.5 : 5.5);
+  },
+  buyEwes(n) {
+    const pr = this.ewePrice() * 1.04, cost = n * pr;
+    this.S.flock.ewes += n;
+    this.post(`Bought ${n} cows at $${pr.toFixed(0)}`, [["livestock", cost], ["cash", -cost]], "op:stock");
+    this.learnAll(["biological-assets"]);
+  },
+  sellEwes(n) {
+    const f = this.S.flock;
+    n = Math.min(n, f.ewes);
+    if (n <= 0) return;
+    const pr = this.ewePrice() * 0.96, amt = n * pr;
+    f.ewes -= n;
+    this.post(`Sold ${n} cows at $${pr.toFixed(0)}`, [["cash", amt], ["livestock", -amt]], "op:stock");
+    this.learn("biological-assets");
+  },
+  sellLambs(n) {
+    const f = this.S.flock;
+    n = Math.min(n, f.lambs);
+    if (n <= 0) return;
+    const pr = this.lambSalePrice() * this.ageFactor(), amt = n * pr;
+    f.lambs -= n;
+    this.S.stats.lambsSold += n;
+    this.post(`Sold ${n} weaners at $${pr.toFixed(0)}`, [["cash", amt], ["livestock", -amt]], "op:stock");
+    this.learnAll(["biological-assets", "accrual-cash"]);
+  },
+  // Chickpeas fix their own nitrogen, so they yield as if well fertilised whatever was spread.
+  expYield(p, c, n, W, m) {
+    return this.baseExpYield(p, c, c === "canola" ? Math.max(n, 90) : n, W, m);
+  },
+  pastureCap() {
+    const S = this.S, m = this.moy(), growth = PASTURE_GROWTH[m];
+    const r3 = S.climate.rain.slice(-3).reduce((a, b) => a + b, 0), m3 = [0, 1, 2].reduce((s, i) => s + RAIN_MEAN[(m - i + 12) % 12], 0);
+    const rf = Math.pow(clamp3(r3 / m3, 0.25, 1.4), 0.8);
+    let cap = 0;
+    for (const p of this.active()) {
+      const ha = this.meta(p.id).ha;
+      if (p.use === "pasture") cap += ha * 7 * growth * rf * (0.7 + p.soil / 100 * 0.6) * (p.estab > 0 ? 0.3 : 1);
+      else if (!p.crop && p.sinceHarvest < 5) cap += ha * 1.8 * rf;
+    }
+    return cap;
+  },
+  pastureNow() {
+    return { cap: this.pastureCap(), demand: this.dse() };
+  },
+  livestockStep(m, R, item, rain, dryness, strain) {
+    const S = this.S, f = S.flock;
+    let cap = this.pastureCap();
+    if (S.mods.burnt > S.t) cap *= 0.45;
+    const demand = this.dse(), deficit = Math.max(0, demand - cap);
+    R.pasture = { cap, demand };
+    if (deficit > 0) {
+      let tFeed = deficit * 0.011;
+      const own = Math.min(S.silo.barley.t, tFeed);
+      let cost = 0;
+      if (own > 0) {
+        const s = S.silo.barley, carry = s.v * own / s.t;
+        s.t -= own;
+        s.v -= carry;
+        this.post(`Fed ${own.toFixed(0)} t of your own barley to cattle`, [["xFeed", carry], ["grain", -carry]]);
+        cost += carry;
+        this.learn("opportunity-cost");
+        tFeed -= own;
+      }
+      if (tFeed > 0) {
+        const c2 = tFeed * (this.price("barley") + 60);
+        this.pay(`Bought ${tFeed.toFixed(0)} t feed grain and hay`, "xFeed", c2);
+        cost += c2;
+      }
+      if (deficit > demand * 0.25) {
+        for (const p of this.active()) if (p.use === "pasture") p.soil -= 0.5;
+        this.learn("natural-capital");
+      }
+      if (cost > 4e3) item(`Hand-feeding: pasture fed ${Math.round(cap / Math.max(1, demand) * 100)}% of the herd's needs`, -cost);
+    }
+    f.cond = clamp3(f.cond + (deficit > demand * 0.3 ? -0.03 : 0.02), 0.82, 1);
+    if (S.climate.dam < 0.15) {
+      this.pay("Carting stock water", "xFeed", 2600);
+      item("The dam is nearly dry. You are carting water for stock.", -2600);
+    }
+    this.pay("Animal health and husbandry", "xStock", f.ewes * 4.2 * S.macro.costIdx);
+    f.ewes -= Math.round(f.ewes * 2e-3 * (deficit > demand * 0.3 ? 2 : 1));
+    if (f.lambs > 0) {
+      f.lambAge++;
+      f.lambs = Math.round(f.lambs * 0.997);
+    }
+    if (m === 7) {
+      const rate = 0.88 * f.cond * (S.own.shelter ? 1.03 : 1) * (strain > 1.1 ? 0.96 : 1);
+      f.lambs = Math.round(f.ewes * rate);
+      f.lambAge = 0;
+      item(`Calving: ${f.lambs.toLocaleString()} calves on the ground (${Math.round(rate * 100)}%)`);
+      this.learnAll(["biological-assets", "accrual-cash"]);
+    }
+    if (m === 9 && f.lambs > 0) {
+      const c = f.lambs * 21 * S.macro.costIdx;
+      this.pay("Branding, marking and vaccines", "xStock", c);
+      item(`Branded and marked ${f.lambs.toLocaleString()} calves`, -c);
+    }
+    if (m === 1) {
+      const n = Math.round(f.ewes * 0.15);
+      if (n > 0) {
+        const pr = this.ewePrice() * 0.78, amt = n * pr;
+        this.post(`Sold ${n} cull cows`, [["cash", amt], ["livestock", -amt]], "op:stock");
+        f.ewes -= n;
+        item(`Sold ${n} older cows as culls`, amt);
+        this.learnAll(["exchange-rate", "price-taker"]);
+      }
+    }
+    if (m === 3 && f.lambs > 0) {
+      const heifers = Math.round(f.lambs * 0.48), keep = clamp3(f.target - f.ewes, 0, heifers);
+      f.ewes += keep;
+      f.lambs -= keep;
+      const pr = this.lambSalePrice(), amt = f.lambs * pr;
+      S.stats.lambsSold += f.lambs;
+      if (f.lambs > 0) {
+        this.post(`Sold ${f.lambs} weaners at the ${REGION.town} saleyards`, [["cash", amt], ["livestock", -amt]], "op:stock");
+        item(`Kept ${keep} heifers as replacements and sold ${f.lambs} weaners`, amt);
+      }
+      f.lambs = 0;
+    }
+  },
+  // The standalone game's stock perils are sheep perils (theft by the truckload, flystrike). Run the rest of the
+  // insurance month with the herd out of sight, then the cattle ones.
+  perils(m, R, rain) {
+    const S = this.S, f = S.flock, cows = f.ewes;
+    f.ewes = 0;
+    try {
+      this.basePerils(m, R, rain);
+    } finally {
+      f.ewes = cows;
+    }
+    if (f.ewes > 60 && this.chance(0.012)) {
+      const n = Math.min(f.ewes - 40, 6 + Math.floor(this.rand() * 14));
+      f.ewes -= n;
+      this.addLoss("livestock", "theft", "Stock theft", `${n} cows vanished from a back paddock overnight. Police think a truck and portable yards were used.`, n * this.ewePrice() * 0.96, { payLoss: false });
+    }
+    if ([10, 11, 0, 1].includes(m) && f.ewes > 30 && this.chance(0.03)) {
+      const n = 2 + Math.floor(this.rand() * 5);
+      f.ewes -= n;
+      this.addLoss("livestock", "lightning", "Lightning strike", `A summer storm killed ${n} cows sheltering along a fence line.`, n * this.ewePrice() * 0.96, { payLoss: false });
+    }
+    if ([11, 0, 1, 2].includes(m) && rain > RAIN_MEAN[m] * 1.3 && f.ewes > 30 && this.chance(0.14)) {
+      const n = 2 + Math.floor(this.rand() * 6), treat = f.ewes * 9;
+      f.ewes -= n;
+      this.pay("Treating the herd for three-day sickness", "xStock", treat);
+      this.addLoss("livestock", "disease", "Three-day sickness", `A wet, humid month brought mosquitoes and three-day sickness. ${n} cows went down and did not get up, and treating the herd cost $${Math.round(treat).toLocaleString("en-AU")}.`, n * this.ewePrice() * 0.96, { payLoss: false });
+    }
+  }
+};
+
+// js/linked/words.js
+var PHRASES = [
+  ["dry sheep equivalents", "dry stock equivalents"],
+  [
+    "The sheep year: rams join the ewes in March, lambs arrive in August, shearing is in September, older ewes are culled each February, and unsold lambs go to market in April.",
+    "The cattle year: the bulls go in with the cows in November, calves arrive in August and are branded in October, older cows are culled each February, and the weaners go to market in April."
+  ],
+  [
+    "Each April, ewe lambs are kept as replacements up to this target and the rest are sold. Keeping lambs means less cash now and more ewes, wool and lambs later.",
+    "Each April, heifers are kept as replacements up to this target and the rest of the weaners are sold. Keeping heifers means less cash now and more cows and calves later."
+  ],
+  ["Keep enough ewe lambs to hold the flock at", "Keep enough heifers to hold the herd at"],
+  ["Lambs are too young to sell until November.", "Calves are too young to sell until November."],
+  ["Winter sowing opens. Unsold lambs sold as hoggets", "Weaners sold, heifers kept as replacements"],
+  ["Bureau update. Last month for rainfall cover", "Bureau update. Winter sowing opens. Last month to buy rainfall cover"],
+  ["Last winter sowing month. Financial year ends 30 June", "Financial year ends 30 June"],
+  ["Insurance renews. Award wages rise", "Insurance renews. Last winter sowing month. Award wages go up"],
+  ["Shearing and the wool sale", "Frost watch on flowering crops"],
+  ["Barley and canola harvest. Sorghum sowing opens", "Barley and chickpea harvest. Branding. Sorghum sowing opens"],
+  ["Last sorghum sowing month. Bushfire season starts", "Last sorghum sowing month. Storm season"],
+  ["Older ewes culled. Bushfire season", "Older cows culled. Sorghum filling"],
+  ["Bushfire season", "Storm season"],
+  ["go in from April to June", "go in from May to July"],
+  ["April to June for sowing, August for lambing, September for shearing", "May to July for sowing, August for calving, October for branding"],
+  ["Harvest and lamb sales bring the cash back", "Harvest and the weaner sale bring the cash back"],
+  ["Lambing starts in August", "Calving starts in August"],
+  ["Lambs add value as they are born and grow", "Calves add value as they are born and grow"],
+  ["Last month to sell lambs before the April hogget sale", "Last month to sell early before the April weaner sale"],
+  ["There are 1,600 Merino ewes on Top Hill and Stony Rise", "There are 220 Droughtmaster cows on Top Hill and Stony Rise"],
+  ["1,600 Merino ewes", "220 Droughtmaster cows"],
+  ["Merino flock, non-mulesed", "Droughtmaster herd"],
+  ["Merino flock, mulesed", "Droughtmaster herd"],
+  ["Wool, greasy", "Cattle, liveweight"],
+  ["Greasy wool is", "Heavy steers are making"],
+  ["Sold at shearing", "Sold over the scales"],
+  ["trade lambs made", "weaner steers made"],
+  ["Lamb, at the saleyards", "Weaner, at the saleyards"],
+  ["Wool sales", "Other stock income"],
+  ["Shearing and animal health", "Animal health and branding"],
+  ["Animal health, shearing", "Animal health, branding"],
+  ["Shearers booked for the end of the month", "The vet is booked for the end of the month"],
+  ["Swallows are back in the woolshed", "Swallows are back in the machinery shed"],
+  ["A contract shearer was badly hurt when a rotten woolshed floorboard gave way", "A contract musterer was badly hurt when a rotten rail in the cattle yards gave way"],
+  ["the loading ramp at the woolshed", "the loading ramp at the cattle yards"],
+  ["[Sheep bleating", "[Cattle lowing"],
+  ["Sheep lost in the fire", "Cattle lost in the fire"],
+  ["Parts are coming from Melbourne", "Parts are coming from Brisbane"],
+  ["The Yarran Valley Advocate", "The Northern Downs Advocate"],
+  ["Fourteen hundred hectares of the Yarran Valley", "Fourteen hundred hectares of the Darling Downs"],
+  ["the Yarran Valley", "the Dalby district"],
+  ["Yarran Valley", "Dalby district"],
+  ["Yarran branch", "Dalby branch"],
+  ["Yarran", "Dalby"],
+  ["across the valley", "across the Downs"],
+  ["in the valley", "on the Downs"],
+  ["over the valley", "over the Downs"],
+  ["the valley", "the district"],
+  ["High oil", "Large seed"],
+  ["Low oil", "Small seed"],
+  ["CAN1", "CHKP1"],
+  ["spring lambs", "spring calves"],
+  ["lamb prices", "cattle prices"],
+  ["lamb sales", "cattle sales"],
+  ["lamb survival", "calf survival"],
+  ["Lamb survival", "Calf survival"],
+  ["Lambs come in August, and shearing and the wool sale are in September. Sell the lambs in", "Calves come in August and are branded in October. Sell weaners early in"],
+  ["stock lamb and", "cows calve and"],
+  ["Winter sowing opens in April.", "Winter sowing opens in May."],
+  ["Last sowing in June.", "Last sowing in July."],
+  ["Fire season. Hot, dry and long.", "Storm season. Hot and humid, and the sorghum fills."],
+  ["kept for wool and lambs", "kept for beef: calves each spring, weaners sold each autumn"],
+  ["60 to 180 ewes", "6 to 20 cows"],
+  ["10 to 40 sheep", "2 to 6 cattle"],
+  ["up to a quarter of the flock", "some of the herd"],
+  ["ewe lambs", "heifers"],
+  ["Ewe lambs", "Heifers"],
+  ["grain, wool and lamb prices", "grain and cattle prices"],
+  ["grain and wool prices", "grain and cattle prices"],
+  ["Sheep, several crops", "Cattle, several crops"],
+  ["feeds sheep", "feeds cattle"],
+  ["to sheep", "to cattle"]
+];
+PHRASES.sort((x, y) => y[0].length - x[0].length);
+var WORDS = {
+  sheep: "cattle",
+  ewes: "cows",
+  ewe: "cow",
+  lambs: "calves",
+  lamb: "calf",
+  lambing: "calving",
+  flock: "herd",
+  flocks: "herds",
+  hoggets: "weaners",
+  hogget: "weaner",
+  merino: "Droughtmaster",
+  merinos: "Droughtmasters",
+  wool: "beef",
+  woolshed: "cattle yards",
+  fleece: "coat",
+  shearing: "branding",
+  shearers: "ringers",
+  shearer: "ringer",
+  canola: "chickpeas",
+  bleating: "lowing",
+  bleat: "low"
+};
+var WORD_RE = new RegExp("\\b(" + Object.keys(WORDS).sort((a, b) => b.length - a.length).join("|") + ")\\b", "gi");
+var QUICK = /sheep|fire season|ewe|lamb|flock|hogget|merino|wool|fleece|shear|canola|bleat|yarran|valley|oil\b|CAN1|bushfire|sowing|rainfall cover|award wages|melbourne/i;
+var cased = (from, to) => from === from.toUpperCase() && from.length > 1 ? to.toUpperCase() : from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
+function cattleWords(text) {
+  if (typeof text !== "string" || !QUICK.test(text)) return text;
+  let s = text;
+  for (const [a, b] of PHRASES) if (s.includes(a)) s = s.split(a).join(b);
+  return s.replace(WORD_RE, (w) => cased(w, WORDS[w.toLowerCase()]));
+}
+
 // js/linked/adapter.js
-var LINK_VERSION = 1;
+var LINK_VERSION = 2;
 var SITE_ID = "kurrajong";
-var PX_BASE2 = Object.fromEntries(Object.entries(newState(1).px).map(([k, p]) => [k, p.base]));
+var PX_BASE2 = { ...Object.fromEntries(Object.entries(newState(1).px).map(([k, p]) => [k, p.base])), ...REGION_PX };
 var HUB_OWNED_EVENTS = ["fert-spike", "corridor", "bumper", "tariff", "strike", "recession", "oil", "fxslump", "writeoff", "takeover"];
 var NEVER = 1e9;
 var NORMAL_FARM_SPREAD = 3.4;
-var NORMAL_OUTPUT = 16e5;
+var NORMAL_OUTPUT = 115e4;
+var hubIndex = (e, k) => e.px[REGION_INDEX[k] || k] ?? 1;
 var ENSO = (e) => e > 0.5 ? "elnino" : e < -0.5 ? "lanina" : "neutral";
 var num = (x, d) => typeof x === "number" && Number.isFinite(x) ? x : d;
 var round = (x, n = 0) => {
@@ -3098,6 +3415,16 @@ function readEconomy(snap, world = {}) {
   };
 }
 var LinkedGame = class extends Game {
+  constructor(S) {
+    applyRegion();
+    super(S);
+  }
+  baseExpYield(...a) {
+    return super.expYield(...a);
+  }
+  basePerils(...a) {
+    return super.perils(...a);
+  }
   get linked() {
     return true;
   }
@@ -3141,7 +3468,7 @@ var LinkedGame = class extends Game {
       if (up) this.learn("interest-rate-risk");
     }
     if (Math.abs(M.fx - fx0) > 0.022 && S.t > 0) {
-      this.news(`The Australian dollar ${M.fx > fx0 ? "jumped" : "slid"} to US${M.fx.toFixed(3)}, ${M.fx > fx0 ? "trimming" : "lifting"} local grain and wool prices.`);
+      this.news(`The Australian dollar ${M.fx > fx0 ? "jumped" : "slid"} to US${M.fx.toFixed(3)}, ${M.fx > fx0 ? "trimming" : "lifting"} local grain and cattle prices.`);
       this.learn("exchange-rate");
     }
     const grainIdx = (this.usd("wheat") / PX_BASE2.wheat + this.usd("canola") / PX_BASE2.canola + this.usd("wool") / PX_BASE2.wool) / 3;
@@ -3158,11 +3485,11 @@ var LinkedGame = class extends Game {
     for (const k in S.px) {
       L.local[k] = Math.exp(0.8 * Math.log(L.local[k] || 1) + 0.015 * this.gauss());
       const p = S.px[k];
-      p.base = PX_BASE2[k] * (e.px[k] ?? 1) * L.level * (S.mods["trend_" + k] || 1) * L.local[k];
+      p.base = PX_BASE2[k] * hubIndex(e, k) * L.level * (S.mods["trend_" + k] || 1) * L.local[k];
       p.shock *= 0.9;
       if (Math.abs(p.shock) < 4e-3) p.shock = 0;
     }
-    if (S.mods.drought > S.t) S.px.lamb.shock = Math.min(S.px.lamb.shock, -0.06);
+    if (S.mods.drought > S.t) S.px.lamb.shock = Math.min(S.px.lamb.shock, -0.12);
   }
   // ---------- Season in ----------
   monthRain(m) {
@@ -3202,6 +3529,9 @@ var LinkedGame = class extends Game {
     if (!L.eco || L.eco.date !== this.nextDate) throw new Error(`The farm needs the economy for ${this.nextDate} before it can play the month.`);
     this.beforeMonth();
     const R = super.advance();
+    for (const p of S.paddocks) if (p.crop && p.crop.type === "canola" && p.crop.n < 90) p.crop.n = 90;
+    R.news = R.news.map(cattleWords);
+    for (const it of R.items) it.text = cattleWords(it.text);
     R.link = buildReport(this, R);
     L.last = R.link;
     if (S.ledger.years.length > 12) S.ledger.years.splice(0, S.ledger.years.length - 12);
@@ -3244,8 +3574,8 @@ function headlineFor(g, R, f) {
   if (R.news.some((x) => /drought-declared/.test(x))) return `Drought declared around ${name}`;
   if (R.news.some((x) => /drought declaration has been lifted/.test(x))) return `The drought breaks at ${name}`;
   const crops = Object.entries(f.harvest).sort((a, b) => b[1] - a[1]);
-  if (crops.length && crops[0][1] >= 150) return `${name} brings in ${n(crops.reduce((s, c) => s + c[1], 0))} t of ${crops.map((c) => c[0]).join(" and ")}`;
-  if (f.wool > 2e4) return `${name} sells its wool clip for $${n(f.wool)}`;
+  if (crops.length && crops[0][1] >= 150) return `${name} brings in ${n(crops.reduce((s, c) => s + c[1], 0))} t of ${crops.map((c) => CROPS[c[0]] ? CROPS[c[0]].name.toLowerCase() : c[0]).join(" and ")}`;
+  if (R.m === 3 && f.stockSales > 6e4) return `${name} sends its weaners to the ${REGION.town} saleyards for $${n(f.stockSales)}`;
   return null;
 }
 function describe(g) {
@@ -3262,7 +3592,7 @@ function describe(g) {
     equityRatio: round(g.equityRatio(), 3),
     landValue: round(g.landMarket()),
     mortgageRate: round(g.loanRate(S.loans.find((l) => l.id === "mortgage") || { margin: 2.55 }), 2),
-    stock: { breeders: S.flock.ewes, young: S.flock.lambs, kind: "sheep", breederName: "Breeding ewes", youngName: "Lambs", value: round(g.flockValue()) },
+    stock: { breeders: S.flock.ewes, young: S.flock.lambs, kind: "cattle", breederName: "Breeding cows", youngName: S.flock.lambAge >= 6 ? "Weaners" : "Calves", value: round(g.flockValue()) },
     grainStored: round(GRAINS.reduce((s, c) => s + S.silo[c].t, 0)),
     inGround: Object.entries(inGround).map(([c, ha]) => ({ crop: CROPS[c].name, ha })),
     pastureHa: g.active().filter((p) => p.use === "pasture").reduce((s, p) => s + g.meta(p.id).ha, 0),
@@ -3271,7 +3601,8 @@ function describe(g) {
     drought: S.mods.drought > S.t,
     enso: S.climate.enso,
     dam: round(S.climate.dam, 2),
-    prices: { wheat: round(g.price("wheat")), barley: round(g.price("barley")), wool: round(g.woolPrice(), 2), lamb: round(g.lambPrice()) }
+    prices: { wheat: round(g.price("wheat")), barley: round(g.price("barley")), sorghum: round(g.price("sorghum")), chickpeas: round(g.price("canola")), cattleKg: round(g.woolPrice(), 2), weaner: round(g.lambPrice()), cow: round(g.ewePrice()) },
+    region: REGION
   };
 }
 function buildReport(g, R) {
@@ -3288,7 +3619,7 @@ function buildReport(g, R) {
     date: `${g.year(R.t)}-${String(R.m + 1).padStart(2, "0")}`,
     month: MONTHS_LONG[R.m],
     activity: round(activity, 3),
-    output: { value: round(output), receipts: round(f.receipts + f.stockSales), yearValue: round(year * L.level), volume: { grainT: f.harvest, woolValue: round(f.wool) } },
+    output: { value: round(output), receipts: round(f.receipts + f.stockSales), yearValue: round(year * L.level), volume: { grainT: Object.fromEntries(Object.entries(f.harvest).map(([c, t]) => [c === "canola" ? "chickpeas" : c, t])), cattleSold: round(f.stockSales) } },
     jobs: { staff: 1 + S.staff.farmhand + S.staff.agronomist + S.staff.manager, casual: Math.max(0, casual) },
     spending: { local: round(f.suppliers + f.stockBought), wages: round(R.wages), capex: round(f.capex) },
     finance: { cash: round(S.cash), debt: round(g.totalDebt()), borrowed: round(f.borrowed), interestPaid: round(R.interest || 0), netWorth: round(g.netWorthMarket()), equityRatio: round(g.equityRatio(), 3), defaulted: S.ended === "receivership" },
@@ -3317,18 +3648,20 @@ function openFarm({ seed = 20270301, name = "Kurrajong Downs", economy }) {
   M.fx = clamp2(economy.aud, 0.4, 1.1);
   for (const k in S.px) {
     S.link.local[k] = 1;
-    S.px[k].base = PX_BASE2[k] * (economy.px[k] ?? 1);
+    S.px[k].base = PX_BASE2[k] * hubIndex(economy, k);
   }
+  S.flock.ewes = S.flock.target = OPENING_COWS;
   g.openingBooks();
   g.setEnso();
   S.newConcepts = [];
-  for (const id of HUB_OWNED_EVENTS) S.ev.cooldown[id] = NEVER;
+  for (const id of [...HUB_OWNED_EVENTS, ...REGION_BLOCKED_EVENTS]) S.ev.cooldown[id] = NEVER;
   S.tut = { on: false, i: 0, tips: {}, tour: false };
   return g;
 }
 function loadFarm(S) {
   if (!S || !S.link) throw new Error("This is not a linked Kurrajong Downs save.");
   if (S.link.v > LINK_VERSION) throw new Error("This farm was saved by a newer version of the game.");
+  if (S.link.v < 2) throw new Error("This farm was saved before it moved to the Darling Downs. It cannot be carried over.");
   return new LinkedGame(typeof structuredClone === "function" ? structuredClone(S) : JSON.parse(JSON.stringify(S)));
 }
 function stepFarm(g, economy, { autopilot = true } = {}) {
@@ -3339,12 +3672,15 @@ function stepFarm(g, economy, { autopilot = true } = {}) {
   if (autopilot) pilotAfter(g, R);
   return R.link;
 }
+Object.defineProperties(LinkedGame.prototype, Object.getOwnPropertyDescriptors(CattleMethods));
 export {
   LINK_VERSION,
   LinkedGame,
   NORMAL_OUTPUT,
+  REGION,
   SITE_ID,
   canOpen,
+  cattleWords,
   describe,
   loadFarm,
   monthFlows,
