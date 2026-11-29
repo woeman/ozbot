@@ -124,7 +124,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.match(await text("#observeBtn"), /Observing/i);
   await page.waitForFunction((m) => window.hub.game.month >= m, await page.evaluate(() => window.hub.game.month + 2), { timeout: 60000 });
   assert.ok(await page.locator("#ticker .tape").isVisible(), "the news tape scrolls in Observe mode");
-  assert.ok(await page.locator("#explain").isVisible());
+  await page.locator("#explain").waitFor({ state: "visible", timeout: 90000 });   // the card hides between stories and in a quiet month
   await shot("13-observe");
   await page.evaluate(() => window.hub.setPlaying(false));
 
