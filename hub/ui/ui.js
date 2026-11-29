@@ -6,6 +6,8 @@ import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths
 import { drawChart } from "./chart.js";
 import { Lens, LENSES } from "./lens.js";
 import { farmPanel, createFarmScreen } from "../farm/screen.js";
+import { mountainPanel, createMountainScreen } from "../mountain/screen.js";
+import { loadMountainEngine } from "../mountain/load.js";
 import { MarketStrip } from "./ticker.js";
 
 const SAVE_KEY = "ozbot.hub.autosave.v1";
@@ -57,6 +59,7 @@ export function startHub(oz) {
     if (r.blocked) {
       st.playing = false; clearTimeout(st.timer);
       if (r.blocked.seat === "farm") { toast("You are running Kurrajong Downs. Finish the month on the farm, or come back to the map first."); renderAll(); return false; }
+      if (r.blocked.seat === "mountain") { toast("You are running Mountainside. Let the month finish in Jindabyne, or come back to the map first."); renderAll(); return false; }
       openDrawer(r.blocked.seat);
       toast(r.blocked.seat === "rba" ? "The Reserve Bank Board is meeting. The Governor's decision is needed." : "It is Budget time. The Treasurer's decision is needed.");
       renderAll();
@@ -81,6 +84,11 @@ export function startHub(oz) {
     game: () => st.game, toast,
     afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
     changed: () => { if (farm.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
+  });
+  const mountain = createMountainScreen({
+    game: () => st.game, toast,
+    afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
+    changed: () => { if (mountain.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
   });
   function onMonth() {
     const s = snap();
@@ -299,7 +307,7 @@ export function startHub(oz) {
       h("h3", { text: `What this business faces in ${st.game.dateLabel}` }),
       h("div", { class: "kv" }, rows),
       d.shocks.length ? [h("h3", { text: "Events under way" }), h("ul", { class: "log" }, d.shocks.map((x) => h("li", null, h("div", { class: "hl", text: x.title }), h("div", { class: "why", text: `${x.severity[0].toUpperCase() + x.severity.slice(1)}, ${x.stage}.` }))))] : null,
-      id === "kurrajong" ? farmPanel(st.game, { onPlay: () => farm.open() }) : [
+      id === "kurrajong" ? farmPanel(st.game, { onPlay: () => farm.open() }) : id === "mountainside" ? mountainPanel(st.game, { onPlay: () => mountain.open() }) : [
         h("h3", { text: "Play this business" }),
         h("button", { disabled: true }, "Enter"),
         h("p", { class: "dim small", text: `Not connected yet. It opens in milestone ${view.milestone}. Until then it runs on its baseline and the numbers above are what it will be handed each month.` }),
@@ -357,6 +365,8 @@ export function startHub(oz) {
   function adopt(game) {
     clearTimeout(st.timer);
     if (farm.isOpen) farm.close();
+    if (mountain.isOpen) mountain.finish();
+    if (st.engine) game.attachMountain(st.engine); else if (st.engineFailed) game.mountainFailed = true;
     Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
     strip.reset(game);
@@ -385,7 +395,7 @@ export function startHub(oz) {
     const k = e.key.toLowerCase();
     // the map prototype's own H (hide panels) and T (free-running clock) keys do not apply inside the hub
     if (k === "h" || k === "t") { e.stopPropagation(); return; }
-    if (typing || !st.game || !el.welcome.hidden || farm.isOpen) return;
+    if (typing || !st.game || !el.welcome.hidden || farm.isOpen || mountain.isOpen) return;
     if (e.key === " " && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); const g = gate(); if (g) openDrawer(g.seat); else setPlaying(!st.playing); }
     if (e.key === "Escape") { if (st.menu || st.events) { st.menu = st.events = false; renderMenu(); renderEvents(); } else if (st.side) closeSide(); else if (st.drawer) closeDrawer(); }
   }, true);
@@ -399,6 +409,11 @@ export function startHub(oz) {
   if (saved) { try { adopt(HubGame.load(saved)); resumed = true; toast(`Welcome back. It is ${st.game.dateLabel}. Press Play to carry on.`, 5000); } catch (e) { /* an old or broken save: start fresh */ } }
   if (!resumed) { adopt(new HubGame({ seed: +params.get("seed") || 2027 })); showWelcome(false); }
 
+  // Jindabyne's engine is big, so it loads once the map is up. Months played before it arrives are caught up.
+  loadMountainEngine().then(
+    (engine) => { st.engine = engine; if (st.game) { st.game.attachMountain(engine); if (st.side?.type === "site") renderSide(); } },
+    (err) => { console.warn(err); st.engineFailed = true; if (st.game) { st.game.mountainFailed = true; if (st.side?.type === "site") renderSide(); } });
+
   // for tests and the console
-  window.hub = { st, strip, farm, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { st, strip, farm, mountain, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }
