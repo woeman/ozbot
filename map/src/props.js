@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { B } from "./terrain.js";
 import { fbm, mulberry, toXZ } from "./geo.js";
 import { makeFading, makeFadingDepth, chunkedInstances } from "./fade.js";
+import { PEAK_CLEAR } from "./landmarks2.js";   // --- landmarks agent ---
 
 function paint(geo, hex, tint) {
   geo = geo.index ? geo.toNonIndexed() : geo;
@@ -226,7 +227,7 @@ export class Props {
     }
     // keep stylised peaks off the small landmarks so they are not buried (Snowy Hydro, Three Sisters, Parliament House)
     if (S.landmarks?.showNewLandmarks) {
-      const keep = [[148.29, -35.61], [150.31, -33.73], [149.1245, -35.3081], [153.11, -30.30]].map(([lo, la]) => toXZ(lo, la));
+      const keep = [[148.29, -35.61], [150.31, -33.73], [149.1245, -35.3081], [153.11, -30.30], ...PEAK_CLEAR].map(([lo, la]) => toXZ(lo, la));
       kinds.peak = kinds.peak.filter((q) => keep.every(([x, z]) => Math.hypot(q.x - x, q.z - z) > q.sx * 1.1 + 9));
     }
     this.peakItems = kinds.peak;

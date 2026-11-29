@@ -21,9 +21,15 @@ export const RANGES = {
   "markers.scale": [0.2, 3, 0.05], "markers.pulse": [0, 3, 0.05],
   "ocean.waveStrength": [0, 2, 0.01], "ocean.waveSpeed": [0, 4, 0.05], "ocean.foamWidthKm": [0, 40, 0.5], "ocean.shine": [0, 2, 0.01],
   "ocean.depthFalloffM": [100, 6000, 50], "ocean.reefs": [0, 1, 0.01],
+  // --- ocean agent ---
+  "ocean.foamLines": [0, 2, 0.01], "ocean.whitecaps": [0, 2, 0.01], "ocean.currents": [0, 2, 0.01], "ocean.reflection": [0, 2, 0.01],
+  "ocean.reefShimmer": [0, 2, 0.01], "ocean.shelfLine": [0, 2, 0.01], "ocean.moonPath": [0, 2, 0.01], "ocean.edgeFadeKm": [0, 1200, 10],
+  // --- end ocean agent ---
   "lighting.timeOfDay": [0, 24, 0.05], "lighting.month": [1, 12.99, 0.01], "lighting.hoursPerSecond": [0, 6, 0.05],
   "lighting.monthsPerMinute": [0, 12, 0.1], "lighting.sunIntensity": [0, 8, 0.05], "lighting.ambient": [0, 4, 0.05],
   "lighting.sunWarmth": [0, 1, 0.01], "lighting.exposure": [0.2, 3, 0.01], "lighting.fogDensity": [0, 1, 0.01], "lighting.nightDarkness": [0, 1, 0.01],
+  "terrain.reliefShade": [0, 3, 0.05], "terrain.reliefFar": [0, 20, 0.5], "terrain.rockTexture": [0, 1.5, 0.05], "terrain.mottle": [0, 0.5, 0.01],
+  "terrain.territoryLinePx": [0, 6, 0.1], "terrain.territoryLineDark": [0, 1, 0.01], "terrain.stateLinePx": [0, 8, 0.1], "terrain.stateLineAlpha": [0, 1, 0.01], "terrain.stateLineHalo": [0, 0.5, 0.01],
   "camera.minDistKm": [10, 500, 1], "camera.maxDistKm": [1000, 9000, 10], "camera.tiltNearDeg": [15, 89, 0.5], "camera.tiltFarDeg": [15, 89, 0.5],
   "camera.fovDeg": [15, 80, 0.5], "camera.panSpeed": [0.1, 4, 0.05], "camera.zoomSpeed": [0.1, 4, 0.05], "camera.smoothing": [0.01, 0.8, 0.01],
   "labels.stateFadeKm": [100, 5000, 10], "labels.cityFadeKm": [100, 5000, 10],
@@ -31,9 +37,13 @@ export const RANGES = {
   "rocks.ridgePeaks": [0, 3000, 10], "rocks.ridgeMinM": [0, 1500, 10], "rocks.ridgeProminenceM": [20, 800, 5], "rocks.ridgeSpacingKm": [4, 80, 1],
   "rocks.ridgeScale": [0.2, 3, 0.05], "rocks.rangeIconScale": [0.2, 3, 0.05],
   "cities.heroSkyline.size": [0.2, 3, 0.05], "cities.heroSkyline.growth": [0, 2, 0.05],
-  "landmarks.heroScale": [0, 3, 0.05], "landmarks.heroGrowth": [0, 2, 0.05], "landmarks.farFadeKm": [500, 8000, 50],
+  "landmarks.heroScale": [0, 3, 0.05], "landmarks.heroGrowth": [0, 2, 0.05], "landmarks.farFadeKm": [500, 8000, 50], "landmarks.rockClusters": [0, 32, 1], "landmarks.rockClusterSize": [0.3, 2, 0.05],
   "rural.paddocks": [0, 6000, 25], "rural.stationCount": [0, 800, 5], "rural.stationSpacingKm": [10, 200, 1], "rural.scale": [0.3, 3, 0.05],
   "rural.animalScale": [0.3, 4, 0.05], "rural.fadeStartKm": [50, 2000, 10], "rural.fadeEndKm": [100, 3000, 10],
+  "outback.lakeShimmer": [0, 3, 0.05], "outback.saltPink": [0, 1, 0.01], "outback.billabongs": [0, 3000, 10], "outback.dunes": [0, 6000, 50],
+  "outback.termites": [0, 6000, 50], "outback.boabs": [0, 3000, 25], "outback.mesas": [0, 1500, 10],
+   "outback.camels": [0, 600, 5], "outback.bores": [0, 1500, 10], "outback.scale": [0.3, 3, 0.05],
+  "outback.growth": [0, 2, 0.05], "outback.fadeScale": [0.3, 3, 0.05],
   // --- end landmarks agent ---
   "quality.maxPixelRatio": [0.5, 3, 0.05], "quality.shadowMapSize": [512, 4096, 512],
   // --- transport agent ---

@@ -71,6 +71,16 @@ window.OZ_SETTINGS = {
       borderBandKm: 45,
       coastCliff: false,           // tabletop slab edge at the coast
       regions: false,              // split states into province-style territories
+      reliefShade: 0,              // extra hill shading from the slope (0 = off), so ranges and canyons read
+      reliefFar: 0,                // how much more the slope is exaggerated for shading when zoomed right out
+      rockTexture: 0,              // crag / banded-rock texture on rugged ground, sized to stay visible at every zoom
+      mottle: 0,                   // broad colour mottling so big flat areas are not one flat colour
+      lineStyle: "carved",         // "soft" = thin clean lines, "carved" = Vassalia-style dark grooves
+      territoryLinePx: 1.6,        // soft style: territory line width (screen pixels, roughly)
+      territoryLineDark: 0.22,     // soft style: how much territory lines darken the ground
+      stateLinePx: 2.4,            // soft style: state line width
+      stateLineAlpha: 0.75,        // soft style: state line strength (colour = palette.stateLine)
+      stateLineHalo: 0.06,         // soft style: faint shadow either side of state lines
       regionSource: "sa3",         // "sa3" = real ABS SA3 areas (~170), "abs" = ABS SA4 regions (50), "towns" = generated around towns; capitals merged
       regionSpacingKm: 330,        // size of filler territories in the empty outback
       grooveKm: 0,                 // width of the carved grooves between territories (0 = none)
@@ -122,6 +132,13 @@ window.OZ_SETTINGS = {
                  heroScale: 1.0,         // how much they grow when zoomed out (1 = as designed)
                  heroGrowth: 1.0,        // caps the growth (0 = always life-size)
                  farFadeKm: 2600,        // smaller landmarks shrink away past about this distance; the big ones stay
+                 showCanyons: true,      // Kings Canyon, Karijini, Katherine Gorge, Wilpena Pound, Carnarvon, Kalbarri, MacDonnell gaps, Blue Mtns
+                 showOutbackLandmarks: true, // Devils Marbles, Pinnacles, Mt Conner, Chambers Pillar, Coober Pedy, Mt Augustus, Bunda Cliffs, pubs, roadhouses
+                 showBigThings: true,    // Big Merino, Big Prawn, Big Pineapple
+                 showCoastLandmarks: true, // Kakadu, Glass House Mtns, K'gari, Whitsundays, Wineglass Bay, Hanging Rock, Blue Lake, Grampians, Mt Buller
+                 showRockClusters: true, // hero-scaled mesa / butte / granite tor / jump-up clusters across the desert, visible fully zoomed out
+                 rockClusters: 32,       // how many (the important ones first; the rest drop out first when zooming out)
+                 rockClusterSize: 1.0,   // size multiplier for the rock clusters
                  // --- end landmarks agent ---
     },
     // --- landmarks agent ---
@@ -135,6 +152,23 @@ window.OZ_SETTINGS = {
       animalScale: 1.0,
       fadeStartKm: 260,       // they shrink away between start and end camera distance
       fadeEndKm: 520,
+    },
+    // round 2: lakes and the dressed outback
+    outback: {
+      lakes: true,            // lake surfaces: fresh water with a shimmer, salt pans as white crust
+      lakeShimmer: 1.0,
+      saltPink: 0.5,          // pink tinge on the salt crust
+      billabongs: 450,        // billabongs along rivers (plus a third as many outback waterholes)
+      animals: true,          // kangaroos, emus (and camels below) in the kits
+      dunes: 1000,            // red dune fields with spinifex, desert oaks and roos
+      termites: 1600,         // termite mound clusters in the north, with wallabies and emus
+      boabs: 650,             // Kimberley boab trees
+      mesas: 260,             // mesas and buttes (grow a little with zoom)
+      camels: 90,
+      bores: 300,             // old windmills and bores, with a mob of roos and emus
+      scale: 1.0,
+      growth: 1.0,            // how much the big ornaments grow when zoomed out
+      fadeScale: 1.0,         // multiplies every fade distance
     },
     // --- end landmarks agent ---
     markers: { scale: 1.0, pulse: 1.0, showLabels: true },
@@ -171,6 +205,16 @@ window.OZ_SETTINGS = {
       reefs: 0.8,
       caustics: 0,          // light web in the shallows
       glitter: 0,           // twinkles on the ripples
+      // --- ocean agent ---
+      foamLines: 0.6,       // lines of foam lapping in towards the shore
+      whitecaps: 0.3,       // faint whitecaps on offshore swell crests (mid zoom only)
+      currents: 0.5,        // slow drifting tonal variation in deep water
+      reflection: 0.6,      // Fresnel sky reflection (sunset haze near the horizon)
+      reefShimmer: 0.5,     // rippling light and surf rims on the Great Barrier Reef
+      shelfLine: 0.4,       // faint drawn contour along the continental shelf break
+      moonPath: 0.8,        // moonlight path on the water at night
+      edgeFadeKm: 400,      // fade shelf colours to open ocean before the edge of the data grid
+      // --- end ocean agent ---
     },
     lighting: {
       timeOfDay: 10.5,      // hours 0-24
@@ -198,7 +242,7 @@ window.OZ_SETTINGS = {
       zoomSpeed: 1.0,
       smoothing: 0.18,
       edgeScroll: false,
-      trackpadPan: true,    // two-finger scroll on a trackpad pans (pinch zooms); off = scroll always zooms
+      trackpadPan: false,   // off = scrolling always zooms (mouse wheel and trackpad); on = two-finger scroll pans, pinch zooms
       trackpadRotate: true, // Safari: two-finger twist on a trackpad rotates the map
     },
     labels: { states: true, regions: true, cities: true, stateFadeKm: 700, cityFadeKm: 1300 },
@@ -254,26 +298,30 @@ window.OZ_SETTINGS = {
     D: {
       label: "D - Vassalia Tabletop",
       palette: {
-        desert: "#c48d55", scrub: "#b5a05c", farmland: "#c9b877", farmlandWet: "#93a653", farmlandAlt: "#b9a462",
-        bush: "#6b8f43", tropical: "#5f8f3c", tropicalDry: "#97994f", alpine: "#6f7a4c", coast: "#e8d9b0", urban: "#c9bda0",
-        saltLake: "#efe6cf", freshLake: "#3f8f9a", river: "#3f8f9a",
+        desert: "#cf9f74", scrub: "#c3b07c", farmland: "#d3c590", farmlandWet: "#a8b47c", farmlandAlt: "#c6b585",
+        bush: "#809b66", tropical: "#789c6c", tropicalDry: "#aaa878", alpine: "#8c9576", coast: "#ede1c0", urban: "#d0c7ae",
+        saltLake: "#f1ebdc", freshLake: "#5d9fa6", river: "#5d9fa6",
         oceanShallow: "#62b3ad", oceanMid: "#2f7f8f", oceanDeep: "#16405f", reef: "#8fd6c4", foam: "#f6ead0",
-        border: "#3a2c1e", earth: "#4a3a28", road: "#e6d7ae", fog: "#9db1b0", hemiSky: "#e3edf2", hemiGround: "#5d4b33",
+        border: "#6a5a48", earth: "#7a6a55", road: "#ebe0c2", fog: "#a9bab8", hemiSky: "#e6eef1", hemiGround: "#6d5d47", stateLine: "#6b4e3c", rockFace: "#9a6448",
         stateColours: { WA: "#c9a65b", NT: "#b5532d", SA: "#8f2a3a", QLD: "#7a1f2a", NSW: "#2f7f8f", VIC: "#23406b", TAS: "#1f5a3a", ACT: "#e8d9b8" },
       },
-      biomes: { landSat: 0.84, landDim: 0.9, grain: 0.1, patchwork: 0.7, patchSizeKm: 4, softness: 0.06, zoneNoise: 0.08, duneStreaks: 0.5, colourVariation: 0.05 },
+      biomes: { landSat: 0.82, landDim: 0.95, grain: 0.06, patchwork: 0.45, patchSizeKm: 4, softness: 0.08, zoneNoise: 0.07, duneStreaks: 0.35, colourVariation: 0.03 },
       terrain: { elevationExaggeration: 14, landLift: 1.2, coastCliff: true, regions: true, regionSource: "sa3", regionSpacingKm: 330,
-                 grooveKm: 9, grooveDepth: 0.5, grooveDark: 0.85, stateWash: 0, borderTint: 0.55, borderBandKm: 11, roughness: 0.95 },
-      borders: { width: 1.2, opacity: 0.55, rivers: true, riverWidth: 1.8, roads: true, roadWidth: 1.1 },
+                 grooveKm: 9, grooveDepth: 0.5, grooveDark: 0.35, stateWash: 0, borderTint: 0.12, borderBandKm: 14, roughness: 0.95,
+                 reliefShade: 0.85, reliefFar: 7, rockTexture: 0.8, mottle: 0.14,
+                 lineStyle: "soft", territoryLinePx: 1.8, territoryLineDark: 0.28, stateLinePx: 3.0, stateLineAlpha: 0.85, stateLineHalo: 0.08 },
+      borders: { width: 1.2, opacity: 0, rivers: true, riverWidth: 1.8, roads: true, roadWidth: 1.1 },
       trees: { density: 1.25, scale: 1.35, clumping: 0.85, fadeStartKm: 750, fadeEndKm: 1500 },
       rocks: { density: 0.8, peaks: 150, peakMinM: 620, peakSpacingKm: 38, peakScale: 1.25,
                /* landmarks agent */ ridgePeaks: 750, ridgeMinM: 280, ridgeProminenceM: 130, ridgeSpacingKm: 16, ridgeScale: 1.1, rangeIcons: true, rangeIconScale: 1.0 },
       cities: { roofs: true, hamlets: 4200, scale: 1.2, metroTowers: 40, brisbaneTowers: 26, capitalTowers: 10, suburbs: 300,
                 fadeStartKm: 1100, fadeEndKm: 2000, roofColours: ["#b4532d", "#9a4426", "#c46a4a", "#55606b", "#8a5a3a"],
                 /* landmarks agent */ heroSkyline: { enabled: true, capitals: true, size: 1.0, growth: 1.0 } },
-      /* landmarks agent */ landmarks: { showNewLandmarks: true, showReef: true, heroIcons: true, heroScale: 1.0, heroGrowth: 1.0, farFadeKm: 2600 },
+      /* landmarks agent */ landmarks: { showNewLandmarks: true, showReef: true, heroIcons: true, heroScale: 1.0, heroGrowth: 1.0, farFadeKm: 2600, showCanyons: true, showOutbackLandmarks: true, showBigThings: true, showCoastLandmarks: true, showRockClusters: true, rockClusters: 32, rockClusterSize: 1.0 },
+      /* landmarks agent */ outback: { lakes: true, lakeShimmer: 1.0, saltPink: 0.8, animals: true, billabongs: 500, dunes: 1100, termites: 1500, boabs: 700, mesas: 130, camels: 100, bores: 340, scale: 1.0, growth: 0.6, fadeScale: 1.0 },
       /* landmarks agent */ rural: { pastures: true, paddocks: 1500, stations: true, stationCount: 180, stationSpacingKm: 50, scale: 1.0, animalScale: 1.0, fadeStartKm: 280, fadeEndKm: 520 },
-      ocean: { waveStrength: 0.55, shine: 0.9, caustics: 1, glitter: 1, foamWidthKm: 8, depthFalloffM: 1400, reefs: 0.5 },
+      ocean: { waveStrength: 0.55, shine: 0.9, caustics: 1, glitter: 1, foamWidthKm: 8, depthFalloffM: 1400, reefs: 0.5,
+               /* ocean agent */ foamLines: 0.8, whitecaps: 0.35, currents: 0.6, reflection: 0.7, reefShimmer: 0.6, shelfLine: 0.45, moonPath: 1.0, edgeFadeKm: 450 },
       lighting: { timeOfDay: 14.8, month: 3, sunIntensity: 2.6, ambient: 1.0, sunWarmth: 0.55, exposure: 1.05, fogTint: 1, fogDensity: 0.55, fill: 0.35 },
       camera: { tiltNearDeg: 42, tiltFarDeg: 64, fovDeg: 34 },
       // --- transport agent ---

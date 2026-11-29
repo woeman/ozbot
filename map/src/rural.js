@@ -68,7 +68,7 @@ function stationGeo(a) {
 }
 
 // chunked instancing with full orientation (ground-tilted), shrinking with distance in the shader
-function chunkedTilted(group, geometry, material, depth, items, fade, chunkKm, shadows = true) {
+export function chunkedTilted(group, geometry, material, depth, items, fade, chunkKm, shadows = true) {
   const buckets = new Map();
   for (const it of items) { const k = Math.floor(it.x / chunkKm) + "," + Math.floor(it.z / chunkKm); if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(it); }
   const m4 = new THREE.Matrix4(), s = new THREE.Vector3(), p = new THREE.Vector3(), meshes = [];
