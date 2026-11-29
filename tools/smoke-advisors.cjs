@@ -50,9 +50,12 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await shot("advisers-04-team");
   await page.locator(".adv-panel .x").click();
 
-  // a shock brings the right adviser forward
-  await page.evaluate(() => { window.hub.game.triggerEvent("drought"); window.hub.step(); });
+  // a shock is explained by the adviser whose desk it is
+  await page.evaluate(() => { const g = window.hub.game; g.triggerEvent("drought"); if (g.gate() && g.gate().seat === "rba") g.decideRate(g.snap.national.cash); window.hub.step(); });
+  await page.waitForFunction(() => window.advisors.tips.some((t) => t.key === "shock-drought"));
+  await page.getByRole("button", { name: "Thomas Malthus" }).click(); // a decision owed speaks first; his face on the dock carries a dot
   await page.waitForFunction(() => /Thomas Malthus/i.test(document.querySelector(".adv-bubble").innerText));
+  assert.match(await text(".adv-bubble"), /supply shock/);
   await page.waitForFunction(() => window.advisors.stage.current === "malthus");
   await shot("advisers-05-drought");
 

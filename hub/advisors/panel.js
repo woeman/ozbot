@@ -122,7 +122,7 @@ export function startAdvisors({ hub, oz, base }) {
   // ------------------------------------------------------------------ the team panel
   function togglePanel(tab) { if (st.panel) closePanel(); else openPanel(tab); }
   function openPanel(tab) { st.panel = tab; if (!st.panelSeen) { st.panelSeen = true; save(); } renderPanel(); renderBubble(); refresh(true); }
-  function closePanel() { if (!st.panel) return; st.panel = null; renderPanel(); renderBubble(); }
+  function closePanel() { if (!st.panel) return; st.panel = null; renderPanel(); if (st.tip && !st.closed && st.who !== st.tip.who) setWho(st.tip.who, "talk"); renderBubble(); }
   const TABS = [["briefings", "Briefings"], ["lessons", "Lessons"], ["ask", "Ask"], ["team", "Team"]];
   function renderPanel() {
     el.panel.hidden = !st.panel;
