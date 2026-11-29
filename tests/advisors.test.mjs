@@ -80,7 +80,7 @@ test("questions answer with this month's numbers", () => {
 });
 
 test("lessons tick off from what the player has done", () => {
-  const g = new HubGame({ seed: 7, events: false, seats: { rba: "auto", treasurer: "auto" } });
+  const g = new HubGame({ seed: 7, seats: { rba: "auto", treasurer: "auto" }, events: false }); // no random shocks (an option the shock roller adds)
   const done = new Set(), ui = { drawer: null, side: null, lens: "off", farmOpen: false, panelSeen: false };
   assert.deepEqual(progress({ game: g, ui }, done), []);
   assert.equal(nextLesson(done).id, "team");
