@@ -5,6 +5,7 @@ import { SITE_VIEW } from "../pre.js";
 import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths } from "./dom.js";
 import { drawChart } from "./chart.js";
 import { Lens, LENSES } from "./lens.js";
+import { farmPanel, createFarmScreen } from "../farm/screen.js";
 import { MarketStrip } from "./ticker.js";
 
 const SAVE_KEY = "ozbot.hub.autosave.v1";
@@ -55,22 +56,32 @@ export function startHub(oz) {
     const r = st.game.step();
     if (r.blocked) {
       st.playing = false; clearTimeout(st.timer);
+      if (r.blocked.seat === "farm") { toast("You are running Kurrajong Downs. Finish the month on the farm, or come back to the map first."); renderAll(); return false; }
       openDrawer(r.blocked.seat);
       toast(r.blocked.seat === "rba" ? "The Reserve Bank Board is meeting. The Governor's decision is needed." : "It is Budget time. The Treasurer's decision is needed.");
       renderAll();
       return false;
     }
-    if (r.news.length) st.lastNews = r.news.filter((n) => n.major).pop() || r.news[r.news.length - 1];
-    if (snap().seats.pendingCash === null) st.draftRate = null;
-    onMonth();
-    strip.play(st.game, st.playing ? SPEEDS[st.speed].ms : 1400);
-    if (snap().monthInQuarter === 2) autosave();
+    afterStep(r);
     // stop at once if the next month needs a decision, so the player is asked before, not after, a pause
     const g = gate();
     if (g && st.playing) { st.playing = false; clearTimeout(st.timer); openDrawer(g.seat); }
     renderAll();
     return true;
   }
+  /** What the screen does once a month has been played, whether from the clock here or from the farm. */
+  function afterStep(r) {
+    if (r.news.length) st.lastNews = r.news.filter((n) => n.major).pop() || r.news[r.news.length - 1];
+    if (snap().seats.pendingCash === null) st.draftRate = null;
+    onMonth();
+    strip.play(st.game, st.playing ? SPEEDS[st.speed].ms : 1400);
+    if (snap().monthInQuarter === 2 || farm.isOpen) autosave();
+  }
+  const farm = createFarmScreen({
+    game: () => st.game, toast,
+    afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
+    changed: () => { if (farm.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
+  });
   function onMonth() {
     const s = snap();
     oz.S.lighting.autoTime = false;
@@ -288,9 +299,11 @@ export function startHub(oz) {
       h("h3", { text: `What this business faces in ${st.game.dateLabel}` }),
       h("div", { class: "kv" }, rows),
       d.shocks.length ? [h("h3", { text: "Events under way" }), h("ul", { class: "log" }, d.shocks.map((x) => h("li", null, h("div", { class: "hl", text: x.title }), h("div", { class: "why", text: `${x.severity[0].toUpperCase() + x.severity.slice(1)}, ${x.stage}.` }))))] : null,
-      h("h3", { text: "Play this business" }),
-      h("button", { disabled: true }, "Enter"),
-      h("p", { class: "dim small", text: `Not connected yet. It opens in milestone ${view.milestone}. Until then it runs on its baseline and the numbers above are what it will be handed each month.` }),
+      id === "kurrajong" ? farmPanel(st.game, { onPlay: () => farm.open() }) : [
+        h("h3", { text: "Play this business" }),
+        h("button", { disabled: true }, "Enter"),
+        h("p", { class: "dim small", text: `Not connected yet. It opens in milestone ${view.milestone}. Until then it runs on its baseline and the numbers above are what it will be handed each month.` }),
+      ],
     ];
   }
   window.addEventListener("oz:site", (e) => { if (e.detail) openSide({ type: "site", id: e.detail.id }); else if (st.side?.type === "site") { st.side = null; renderSide(); } });
@@ -343,6 +356,7 @@ export function startHub(oz) {
   }
   function adopt(game) {
     clearTimeout(st.timer);
+    if (farm.isOpen) farm.close();
     Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
     strip.reset(game);
@@ -371,7 +385,7 @@ export function startHub(oz) {
     const k = e.key.toLowerCase();
     // the map prototype's own H (hide panels) and T (free-running clock) keys do not apply inside the hub
     if (k === "h" || k === "t") { e.stopPropagation(); return; }
-    if (typing || !st.game || !el.welcome.hidden) return;
+    if (typing || !st.game || !el.welcome.hidden || farm.isOpen) return;
     if (e.key === " " && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); const g = gate(); if (g) openDrawer(g.seat); else setPlaying(!st.playing); }
     if (e.key === "Escape") { if (st.menu || st.events) { st.menu = st.events = false; renderMenu(); renderEvents(); } else if (st.side) closeSide(); else if (st.drawer) closeDrawer(); }
   }, true);
@@ -386,5 +400,5 @@ export function startHub(oz) {
   if (!resumed) { adopt(new HubGame({ seed: +params.get("seed") || 2027 })); showWelcome(false); }
 
   // for tests and the console
-  window.hub = { st, strip, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { st, strip, farm, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }

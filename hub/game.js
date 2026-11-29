@@ -1,6 +1,7 @@
 // The hub's game state: the shared economy plus the rules of the two seats. Pure and DOM-free, so it
 // runs under node for tests. The screen (hub/ui/) only reads from here and calls these methods.
 import { SharedEconomy, SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES } from "../vendor/ozbot-economy.mjs";
+import { Farm, FARM_SITE, farmEconomy } from "./farm/farm.js";
 
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
 
@@ -54,6 +55,9 @@ export class HubGame {
     }
     if (!this.market) { this.market = newMarket(this.snap); this.market.values = valuesOf(this.snap, this.market); }
     this.lastNews = [];
+    // Kurrajong Downs. A save from before the farm was connected has none, and gets a fresh one.
+    this.farm = new Farm(this.seed, opts.save && opts.save.farm);
+    this.farm.ensure(this._farmEconomy());
   }
 
   // ------------------------------------------------------------------ reading
@@ -157,8 +161,11 @@ export class HubGame {
   step() {
     const g = this.gate();
     if (g) return { blocked: g };
+    if (this.farm.mode === "player" && !this.farm.played) return { blocked: { seat: "farm", date: this.snap.date } };
     const from = this.snap.month;
+    this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
     this.snap = this.eco.advanceMonth();
+    this.farm.ensure(this._farmEconomy());
     this.market = stepMarket(this.market, this.snap, this.seed);
     this.lastNews = this.eco.newsSince(from + 1);
     return { snap: this.snap, news: this.lastNews };
@@ -177,8 +184,44 @@ export class HubGame {
     });
   }
 
+  // ------------------------------------------------------------------ Kurrajong Downs
+  _farmEconomy() { return farmEconomy(this.eco, this.snap); }
+  _farmMonth() {
+    const E = this._farmEconomy(), f = this.farm;
+    const out = f.mode === "player" ? f.playedMonth(E) : f.autoMonth(E);
+    if (out) this.eco.submitReport(FARM_SITE, out);
+  }
+  /** What the farm panel shows: its position now, last month's report, and whether it can be played. */
+  farmView() {
+    const f = this.farm, E = this._farmEconomy();
+    return { status: f.status(), report: f.report, failed: f.failed, waiting: f.waiting(E), mode: f.mode, generation: f.generation };
+  }
+  /** The player sits down at the farm. Returns the farm to hand to the game page. */
+  farmOpen() { this.farm.mode = "player"; this.farm.played = null; return this.farm.serialize().state; }
+  /** The player gets up. The manager takes over again from next month. */
+  farmClose() { this.farm.mode = "auto"; this.farm.played = null; }
+  /** The player pressed "Finish the month" on the farm. Says yes with the month's economy, or why not yet. */
+  farmMonthRequest() {
+    const f = this.farm, E = this._farmEconomy(), g = this.gate();
+    if (f.failed) return { ok: false, reason: "The farm is in the receivers' hands. New owners take over next March." };
+    if (f.waiting(E)) return { ok: false, reason: `The farm's first month is March. The clock on the map is still at ${this.dateLabel}, so run it forward first.` };
+    if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
+    return { ok: true, economy: E };
+  }
+  /** The farm page changed something mid-month (an order, a sale). Keep the latest copy. */
+  farmState(state) { this.farm.adopt(state, this.farm.game.nextDate); }
+  /** The farm page finished the month. The whole country moves on a month with it. */
+  farmMonthDone(state, report) {
+    const E = this._farmEconomy();
+    if (!report || report.date !== E.date) throw new Error(`The farm reported ${report && report.date}, but the map is at ${E.date}.`);
+    const [y, m] = E.date.split("-").map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    this.farm.adopt(state, next);
+    this.farm.played = report;
+    return this.step();
+  }
+
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize() }; }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize() }; }
   static load(save) { return new HubGame({ save }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }
