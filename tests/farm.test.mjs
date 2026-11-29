@@ -65,3 +65,15 @@ test("a seat decision on the map comes before the farm's month", () => {
   g.farmClose(); g.decideRate(4.85); run(g, 1);
   assert.equal(g.snap.date, "2027-02");
 });
+
+test("the farm is cattle and cropping near Dalby, and a save from its sheep days gets a new farm", () => {
+  const g = new HubGame({ seed: 5 }); run(g, 30);
+  const d = g.farmView().status;
+  assert.equal(d.stock.kind, "cattle"); assert.equal(d.stock.breederName, "Breeding cows"); assert.equal(d.region.town, "Dalby");
+  assert.ok(d.stock.breeders > 120 && d.stock.breeders < 420, "a herd, not a flock");
+  for (const n of g.news(0).filter((x) => x.site === "kurrajong")) assert.ok(!/sheep|wool|ewes|lambs|canola/i.test(n.headline), n.headline);
+  const save = JSON.parse(JSON.stringify(g.serialize())); save.farm.state.link.v = 1;
+  const old = HubGame.load(save);
+  assert.equal(old.farmView().status.stock.kind, "cattle"); assert.match(old.farm.note, /Darling Downs/);
+  run(old, 14); assert.ok(old.farmView().report, "and the new farm reports once its year starts");
+});
