@@ -2,6 +2,7 @@
 // runs under node for tests. The screen (hub/ui/) only reads from here and calls these methods.
 import { SharedEconomy, SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES } from "../vendor/ozbot-economy.mjs";
 import { Farm, FARM_SITE, farmEconomy } from "./farm/farm.js";
+import { Mountain, MOUNTAIN_SITE } from "./mountain/mountain.js";
 
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
 
@@ -38,7 +39,7 @@ const round = (x, step) => Math.round(x / step) * step;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export class HubGame {
-  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle } or { save } */
+  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle } or { save }; either with mountainEngine: { api, ctx } */
   constructor(opts = {}) {
     if (opts.save) {
       if (opts.save.v !== SAVE_VERSION) throw new Error("This save is from a different version of the hub.");
@@ -58,6 +59,10 @@ export class HubGame {
     // Kurrajong Downs. A save from before the farm was connected has none, and gets a fresh one.
     this.farm = new Farm(this.seed, opts.save && opts.save.farm);
     this.farm.ensure(this._farmEconomy());
+    // Mountainside. Its engine is loaded separately (hub/mountain/load.js) and may arrive after the game starts.
+    this.mountain = new Mountain(this.seed, opts.save && opts.save.mountain);
+    this.mountainFailed = false;
+    if (opts.mountainEngine) this.attachMountain(opts.mountainEngine);
   }
 
   // ------------------------------------------------------------------ reading
@@ -162,10 +167,13 @@ export class HubGame {
     const g = this.gate();
     if (g) return { blocked: g };
     if (this.farm.mode === "player" && !this.farm.played) return { blocked: { seat: "farm", date: this.snap.date } };
+    if (this.mountain.mode === "player" && !this.mountain.played) return { blocked: { seat: "mountain", date: this.snap.date } };
     const from = this.snap.month;
     this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
+    this._mountainMonth(); // and so does the developer at Jindabyne
     this.snap = this.eco.advanceMonth();
     this.farm.ensure(this._farmEconomy());
+    this.mountain.ensure(this._mountainSnap());
     this.market = stepMarket(this.market, this.snap, this.seed);
     this.lastNews = this.eco.newsSince(from + 1);
     return { snap: this.snap, news: this.lastNews };
@@ -220,9 +228,45 @@ export class HubGame {
     return this.step();
   }
 
+  // ------------------------------------------------------------------ Mountainside
+  _mountainSnap() { return this.eco.snapshot(MOUNTAIN_SITE); }
+  _mountainMonth() {
+    const snap = this._mountainSnap(), m = this.mountain;
+    const out = m.mode === "player" ? m.playedMonth(snap) : m.autoMonth(snap);
+    if (out) this.eco.submitReport(MOUNTAIN_SITE, out);
+  }
+  /** The engine has loaded (see hub/mountain/load.js). Months that passed without it are caught up. */
+  attachMountain(engine) { this.mountain.attach(engine.api, engine.ctx, this._mountainSnap()); }
+  /** What the Jindabyne panel shows: the company's position now, last month's report, and whether it can be played. */
+  mountainView() {
+    const m = this.mountain;
+    return { status: m.status(), report: m.report, ready: m.ready && m.open, mode: m.mode, generation: m.generation, failedToLoad: this.mountainFailed };
+  }
+  /** The player sits down in Jindabyne. Returns the company to hand to the game page. */
+  mountainOpen() { this.mountain.mode = "player"; this.mountain.played = null; return this.mountain.state(); }
+  /** The player gets up. The manager takes over again, from the day the player left. */
+  mountainClose() { this.mountain.mode = "auto"; this.mountain.played = null; }
+  /** The game page has reached the end of a month. Says yes with the month's economy, or why not yet. */
+  mountainMonthRequest() {
+    const g = this.gate();
+    if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
+    return { ok: true, economy: this.mountain.api.readEconomy(this._mountainSnap()) };
+  }
+  /** The player is leaving part-way through a month. Keep the company as it stands. */
+  mountainState(state) { this.mountain.adopt(state, this.snap.date); }
+  /** The game page finished the month. The whole country moves on a month with it. */
+  mountainMonthDone(state, report) {
+    const date = this.snap.date;
+    if (!report || report.date !== date) throw new Error(`Mountainside reported ${report && report.date}, but the map is at ${date}.`);
+    const [y, m] = date.split("-").map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    this.mountain.adopt(state, next);
+    this.mountain.played = report;
+    return this.step();
+  }
+
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize() }; }
-  static load(save) { return new HubGame({ save }); }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize() }; }
+  static load(save, opts = {}) { return new HubGame({ ...opts, save }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }
 }

@@ -53,3 +53,19 @@ offline. They will be bundled when the desktop app is packaged.
 (https://woeman.github.io/kurrajong-downs/, which needs the internet). For a copy that works offline, run
 `tools/sync-farm.sh ../kurrajong-downs --page`: it puts the whole farm game in `farm/` beside `index.html`
 (about 30 MB, not committed), and the hub uses that instead.
+
+## Mountainside
+
+The Jindabyne marker is Mountainside, the property developer (`woeman/Mountainside`). A manager runs the company
+every month and its report feeds the Snowy Monaro economy. **Play Mountainside** opens the game in a frame over
+the map: time runs by the day there, and each time a month closes in Jindabyne the whole country moves on a month.
+Its insurers stay inside Mountainside. The hub hears only the share of uninsured homes and what disasters cost.
+
+* `vendor/ms-geo.js` and `vendor/ms-linked.js` are Mountainside's terrain and rules with no screen, built from
+  that repo. They load after the map is up (about three seconds), and months that pass before then are replayed.
+* The playable game is looked for in `mountain/` beside `index.html` first, then at the game's public page.
+  `tools/sync-mountain.sh ../Mountainside --web` refreshes the vendor files and fills `mountain/` (about 22 MB,
+  not committed) with the game as several smaller files; `--page` copies the single 22 MB page instead.
+* `hub/mountain/` holds the hub's side. `tests/mountain.test.mjs` covers it, and `node tools/smoke-mountain.cjs`
+  plays a month through the frame in a real browser (slow without a graphics card).
+* The company is saved inside the hub's save and adds a little over 1 MB to it.
