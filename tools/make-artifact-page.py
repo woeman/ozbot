@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Write the hub as one page for publishing as a playable link: index.html's body with hub.css inlined.
-Usage: tools/make-artifact-page.py OUT.html   (publish it with map/data/*.js, map/settings.js and dist/hub.js as files)"""
+Usage: tools/make-artifact-page.py OUT.html   (publish it with map/data/*.js, map/settings.js, dist/hub.js, and for the advisers
+dist/advisors.js, dist/advisors-3d.js and hub/advisors/models/*.js, as files at those same paths)"""
 import sys, os
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 s = open(os.path.join(root, "index.html")).read()

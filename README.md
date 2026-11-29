@@ -35,6 +35,8 @@ Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no se
 | `vendor/ozbot-economy.mjs` | The shared economy, built from [woeman/Commonwealth](https://github.com/woeman/Commonwealth) (`src/ozbot/`, `npm run build:ozbot`). Its guide is `docs/OZBOT_ECONOMY.md` in that repo. |
 | `hub/farm/` | Kurrajong Downs in the hub. `farm.js` runs the farm each month and reports to the economy (pure, tested). `screen.js` is the Dalby panel and the frame that opens the farm game. |
 | `vendor/kd-linked.mjs` | The farm's rules with no screen, built from [woeman/kurrajong-downs](https://github.com/woeman/kurrajong-downs) (`js/linked/`). Refresh with `tools/sync-farm.sh`. |
+| `hub/advisors/` | The advisory team: six economists in 3D who brief the player, run the lessons and answer questions. See "The advisers" below. |
+| `dist/advisors.js`, `dist/advisors-3d.js` | The advisers' own two bundles. `dist/hub.js` does not contain them and does not need them. |
 | `dist/hub.js` | The built bundle that `index.html` loads. Committed so the game runs straight from a download. |
 
 ```
@@ -42,10 +44,39 @@ npm install
 npm run build          # rebuild dist/hub.js after changing hub/ or map/
 npm test               # the seat rules (node)
 npm run test:browser   # plays both seats in a real browser; SHOTS=shots saves screenshots
+npm run test:advisers  # the advisory team in a real browser (slow without a graphics card)
 ```
 
 The fonts (Cinzel and Alegreya Sans) load from Google Fonts when online and fall back to system fonts
 offline. They will be bundled when the desktop app is packaged.
+
+## The advisers
+
+Six economists stand at the left of the screen and explain the game as it runs: Adam Smith (chief of staff,
+markets and the businesses), Keynes (the Budget), Hayek (the cash rate and inflation), Ricardo (trade and
+the dollar), Malthus (drought, fire and flood) and Rosa Luxemburg (jobs and households). Click the figure
+for the team panel: this month's briefings, the Foundations lessons, questions a student might ask, and
+the team.
+
+| File | What it is |
+|---|---|
+| `hub/advisors/team.js` | Who they are and what each covers. |
+| `hub/advisors/tips.js` | What they say. Pure rules over the game's snapshot, history and news (tested under node). Add a briefing here. |
+| `hub/advisors/lessons.js` | The 14 Foundations lessons and the test that ticks each one off. |
+| `hub/advisors/panel.js` | The dock, speech bubble and team panel. It reads the hub only through `window.hub` and `window.oz`, so `hub/ui/` has no adviser code in it. |
+| `hub/advisors/stage.js` | The 3D figure: a small three.js canvas of its own, loaded after the map is up. |
+| `hub/advisors/models/*.js` | The figures and their animation clips, as scripts (about 1 MB each, loaded one adviser at a time). |
+| `hub/advisors/portraits.js` | Still portraits, shown until the 3D figure arrives or if the device cannot draw it. |
+
+The figures come from Will's AGORA character pack (Meshy-generated, about 5 MB each as `.glb`). They are not
+kept here in that form. `tools/build-advisors.mjs` shrinks each one (fewer triangles, quantised mesh, 1024px
+WebP texture) and ships the animation clips once for everyone, since all the skeletons share bone names.
+`tools/build-advisor-portraits.cjs` renders the stills. The results are `.js` files, not `.glb`, for two reasons: the hub must run by double-clicking `index.html`
+(a browser will not fetch files from disk), and the playable link does not serve `.glb`. The pack's README
+says to check Meshy's licence before commercial use outside AGORA.
+
+Progress through the lessons and the quiet-mode switch are kept in the browser (`ozbot.advisors.v1`),
+apart from the game save.
 
 ## The farm game
 
