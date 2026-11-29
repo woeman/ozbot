@@ -57,6 +57,13 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.match(await text("#side"), /Net worth\s*\$\d/);
   assert.ok(await page.locator("#playFarm").isEnabled(), "Play the farm is offered");
   await shot("07-site-farm");
+  // the cattle station in the Northern Territory is connected the same way
+  await page.evaluate(() => window.oz.selectSite(window.oz.G.sites.find((s) => s.id === "station")));
+  assert.match(await text("#side"), /Tennant Creek/);
+  assert.match(await text("#side"), /The station today/i);
+  assert.match(await text("#side"), /Live export out of Darwin/);
+  assert.ok(await page.locator("#playStation").isEnabled(), "Play the station is offered");
+  await shot("08-site-station");
   await page.locator("#ticker").click();
   assert.match(await text("#side"), /Budget: government spending up 1\.0% of GDP/);
   await page.locator(".ind", { hasText: "Inflation" }).click();

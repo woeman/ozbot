@@ -1,11 +1,12 @@
 // Runs before the map boots (it is imported first by hub/main.js). It tells the map it is inside the
-// hub and replaces the prototype's site list with the five OzBot sites from the shared economy, so the
+// hub and replaces the prototype's site list with the six OzBot sites from the shared economy, so the
 // markers sit where the economy says the businesses are.
 import { SITES } from "../vendor/ozbot-economy.mjs";
 import { SITE_STYLE } from "../map/src/markers.js";
 
 export const SITE_VIEW = {
   kurrajong:    { lon: 151.26, lat: -27.18, colour: "#e0b040", icon: "🌾", short: "Kurrajong Downs", what: "Cattle and cropping on the Darling Downs", milestone: 3 },
+  station:      { lon: 135.9, lat: -18.9, colour: "#c8553a", icon: "🐂", short: "Bullwaddy Station", what: "A Brahman cattle station on the Barkly Tableland", milestone: 3 },
   mountainside: { lon: 148.6236, lat: -36.4167, colour: "#8fc3e0", icon: "🏔", short: "Mountainside", what: "Property development in the Snowy Mountains", milestone: 4 },
   restaurants:  { lon: 143.975, lat: -38.542, colour: "#e0765a", icon: "🍽", short: "Kevin and Fred's", what: "Three restaurants on the Great Ocean Road", milestone: 6 },
   mine:         { lon: 117.79, lat: -22.69, colour: "#e09a3a", icon: "⛏", short: "Pilbara Mine", what: "Iron ore in the Hamersley Range", milestone: 7 },

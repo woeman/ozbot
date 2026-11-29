@@ -2,6 +2,7 @@
 // runs under node for tests. The screen (hub/ui/) only reads from here and calls these methods.
 import { SharedEconomy, SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES } from "../vendor/ozbot-economy.mjs";
 import { Farm, FARM_SITE, farmEconomy } from "./farm/farm.js";
+import { Station, STATION_SITE, stationEconomy } from "./station/station.js";
 
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
 
@@ -58,6 +59,9 @@ export class HubGame {
     // Kurrajong Downs. A save from before the farm was connected has none, and gets a fresh one.
     this.farm = new Farm(this.seed, opts.save && opts.save.farm);
     this.farm.ensure(this._farmEconomy());
+    // Bullwaddy Station, the same way.
+    this.station = new Station(this.seed, opts.save && opts.save.station);
+    this.station.ensure(this._stationEconomy());
   }
 
   // ------------------------------------------------------------------ reading
@@ -162,10 +166,13 @@ export class HubGame {
     const g = this.gate();
     if (g) return { blocked: g };
     if (this.farm.mode === "player" && !this.farm.played) return { blocked: { seat: "farm", date: this.snap.date } };
+    if (this.station.mode === "player" && !this.station.played) return { blocked: { seat: "station", date: this.snap.date } };
     const from = this.snap.month;
-    this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
+    this._farmMonth(); // the farm and the station play the month on the board and report before the economy moves on
+    this._stationMonth();
     this.snap = this.eco.advanceMonth();
     this.farm.ensure(this._farmEconomy());
+    this.station.ensure(this._stationEconomy());
     this.market = stepMarket(this.market, this.snap, this.seed);
     this.lastNews = this.eco.newsSince(from + 1);
     return { snap: this.snap, news: this.lastNews };
@@ -220,8 +227,44 @@ export class HubGame {
     return this.step();
   }
 
+  // ------------------------------------------------------------------ Bullwaddy Station
+  _stationEconomy() { return stationEconomy(this.eco, this.snap); }
+  _stationMonth() {
+    const E = this._stationEconomy(), s = this.station;
+    const out = s.mode === "player" ? s.playedMonth(E) : s.autoMonth(E);
+    if (out) this.eco.submitReport(STATION_SITE, out);
+  }
+  /** What the station panel shows: its position now, last month's report, and whether it can be played. */
+  stationView() {
+    const s = this.station, E = this._stationEconomy();
+    return { status: s.status(), report: s.report, failed: s.failed, waiting: s.waiting(E), mode: s.mode, generation: s.generation };
+  }
+  /** The player sits down at the station. Returns the station to hand to the game page. */
+  stationOpen() { this.station.mode = "player"; this.station.played = null; return this.station.serialize().state; }
+  /** The player gets up. The manager takes over again from next month. */
+  stationClose() { this.station.mode = "auto"; this.station.played = null; }
+  /** The player pressed "Finish the month" on the station. Says yes with the month's economy, or why not yet. */
+  stationMonthRequest() {
+    const s = this.station, E = this._stationEconomy(), g = this.gate();
+    if (s.failed) return { ok: false, reason: "The station is in the receivers' hands. New owners take over next March." };
+    if (s.waiting(E)) return { ok: false, reason: `The station's first month is March. The clock on the map is still at ${this.dateLabel}, so run it forward first.` };
+    if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
+    return { ok: true, economy: E };
+  }
+  /** The station page changed something mid-month (a muster plan, a sale). Keep the latest copy. */
+  stationState(state) { this.station.adopt(state, this.station.game.nextDate); }
+  /** The station page finished the month. The whole country moves on a month with it. */
+  stationMonthDone(state, report) {
+    const E = this._stationEconomy();
+    if (!report || report.date !== E.date) throw new Error(`The station reported ${report && report.date}, but the map is at ${E.date}.`);
+    const [y, m] = E.date.split("-").map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+    this.station.adopt(state, next);
+    this.station.played = report;
+    return this.step();
+  }
+
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize() }; }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), station: this.station.serialize() }; }
   static load(save) { return new HubGame({ save }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }

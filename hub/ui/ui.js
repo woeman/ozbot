@@ -6,6 +6,7 @@ import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths
 import { drawChart } from "./chart.js";
 import { Lens, LENSES } from "./lens.js";
 import { farmPanel, createFarmScreen } from "../farm/screen.js";
+import { stationPanel, createStationScreen } from "../station/screen.js";
 import { MarketStrip } from "./ticker.js";
 
 const SAVE_KEY = "ozbot.hub.autosave.v1";
@@ -56,6 +57,7 @@ export function startHub(oz) {
     const r = st.game.step();
     if (r.blocked) {
       st.playing = false; clearTimeout(st.timer);
+      if (r.blocked.seat === "station") { toast("You are running Bullwaddy Station. Finish the month on the station, or come back to the map first."); renderAll(); return false; }
       if (r.blocked.seat === "farm") { toast("You are running Kurrajong Downs. Finish the month on the farm, or come back to the map first."); renderAll(); return false; }
       openDrawer(r.blocked.seat);
       toast(r.blocked.seat === "rba" ? "The Reserve Bank Board is meeting. The Governor's decision is needed." : "It is Budget time. The Treasurer's decision is needed.");
@@ -75,12 +77,17 @@ export function startHub(oz) {
     if (snap().seats.pendingCash === null) st.draftRate = null;
     onMonth();
     strip.play(st.game, st.playing ? SPEEDS[st.speed].ms : 1400);
-    if (snap().monthInQuarter === 2 || farm.isOpen) autosave();
+    if (snap().monthInQuarter === 2 || farm.isOpen || station.isOpen) autosave();
   }
   const farm = createFarmScreen({
     game: () => st.game, toast,
     afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
     changed: () => { if (farm.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
+  });
+  const station = createStationScreen({
+    game: () => st.game, toast,
+    afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
+    changed: () => { if (station.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
   });
   function onMonth() {
     const s = snap();
@@ -286,6 +293,7 @@ export function startHub(oz) {
     row(`Unemployment in ${d.region.state}`, pct(d.region.unemployment));
     row("Local confidence", `${Math.round(d.region.localConfidence)} (100 is normal)`);
     for (const [k, v] of Object.entries(d.commodity)) row(`${COMMODITY[k] || k} price`, against(v));
+    if (d.trade && d.trade.liveExport) row("Live export out of Darwin", d.trade.liveExport.open ? `Demand ${against(d.trade.liveExport.demand)}` : "Suspended");
     row("Rain", w.rainfallAnomaly > 0.25 ? "Wetter than usual" : w.rainfallAnomaly < -0.25 ? "Drier than usual" : "About normal");
     row("Soil moisture", level(w.soilMoisture, ["Dry", "Fair", "Good"]));
     if (w.fireDanger > 0.05) row("Fire danger", level(w.fireDanger, ["Low", "High", "Extreme"]));
@@ -299,7 +307,7 @@ export function startHub(oz) {
       h("h3", { text: `What this business faces in ${st.game.dateLabel}` }),
       h("div", { class: "kv" }, rows),
       d.shocks.length ? [h("h3", { text: "Events under way" }), h("ul", { class: "log" }, d.shocks.map((x) => h("li", null, h("div", { class: "hl", text: x.title }), h("div", { class: "why", text: `${x.severity[0].toUpperCase() + x.severity.slice(1)}, ${x.stage}.` }))))] : null,
-      id === "kurrajong" ? farmPanel(st.game, { onPlay: () => farm.open() }) : [
+      id === "kurrajong" ? farmPanel(st.game, { onPlay: () => farm.open() }) : id === "station" ? stationPanel(st.game, { onPlay: () => station.open() }) : [
         h("h3", { text: "Play this business" }),
         h("button", { disabled: true }, "Enter"),
         h("p", { class: "dim small", text: `Not connected yet. It opens in milestone ${view.milestone}. Until then it runs on its baseline and the numbers above are what it will be handed each month.` }),
@@ -357,6 +365,7 @@ export function startHub(oz) {
   function adopt(game) {
     clearTimeout(st.timer);
     if (farm.isOpen) farm.close();
+    if (station.isOpen) station.close();
     Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
     strip.reset(game);
@@ -385,7 +394,7 @@ export function startHub(oz) {
     const k = e.key.toLowerCase();
     // the map prototype's own H (hide panels) and T (free-running clock) keys do not apply inside the hub
     if (k === "h" || k === "t") { e.stopPropagation(); return; }
-    if (typing || !st.game || !el.welcome.hidden || farm.isOpen) return;
+    if (typing || !st.game || !el.welcome.hidden || farm.isOpen || station.isOpen) return;
     if (e.key === " " && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); const g = gate(); if (g) openDrawer(g.seat); else setPlaying(!st.playing); }
     if (e.key === "Escape") { if (st.menu || st.events) { st.menu = st.events = false; renderMenu(); renderEvents(); } else if (st.side) closeSide(); else if (st.drawer) closeDrawer(); }
   }, true);
@@ -400,5 +409,5 @@ export function startHub(oz) {
   if (!resumed) { adopt(new HubGame({ seed: +params.get("seed") || 2027 })); showWelcome(false); }
 
   // for tests and the console
-  window.hub = { st, strip, farm, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { st, strip, farm, station, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }
