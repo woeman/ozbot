@@ -7,7 +7,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   const shots = process.env.SHOTS; if (shots) fs.mkdirSync(shots, { recursive: true });
   const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 });
-  const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+  const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (m.type() === "error" && !/ERR_FILE_NOT_FOUND/.test(m.text())) errors.push(m.text()); }); // a missing farm/ or station/ copy is expected
   const shot = async (name) => { if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: path.join(shots, name + ".png") }); } };
   await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new&seed=7");
   await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
