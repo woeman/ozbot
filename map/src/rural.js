@@ -12,6 +12,7 @@ import { part, merge } from "./landmarks.js";
 import { toXZ } from "./geo.js";
 import { sp, smerge, seasonMaterial, seasonChunks, groundFrame, agRegion, tileLift } from "./season.js";
 import { vineyardWeight } from "./vineyards.js";
+import { cropWeight } from "./crops.js"; // --- crops agent ---
 
 // A farm tile (~5 km square): four paddocks, each its own crop on the seasonal calendar (crop slots 0..3, with
 // darker drill rows), boundary and cross fences, and optional parts switched per instance (bit flags in aSeason.z):
@@ -194,6 +195,7 @@ export class Rural {
           const key = Math.floor(x / (6.5 * PADDOCK_SIZE)) + "," + Math.floor(z / (2.6 * PADDOCK_SIZE)); if (used.has(key)) continue;
           if (!cellOK(T.indexAt(x, z))) continue;
           if (vineyardWeight(x, z, 1.3) > 0) continue;   // --- flora agent ---
+          if (cropWeight(x, z, S) > 0) continue;   // --- crops agent --- the crop districts lay out their own fields
           const sc = PADDOCK_SIZE * Ru.scale * (0.85 + rnd() * 0.3), q = this._frame(x, z, rot + (rnd() < 0.5 ? Math.PI : 0), 0.12); if (!q) continue;
           used.add(key);
           items.push({ x, y: T.heightAt(x, z) - 0.02, z, s: sc, q, color: new THREE.Color().setScalar(0.9 + rnd() * 0.15) });
@@ -246,6 +248,7 @@ export class Rural {
       if (near.has(Math.floor(x / 6) + "," + Math.floor(z / 6))) continue;
       if (towns.some(([tx, tz, r]) => (x - tx) ** 2 + (z - tz) ** 2 < r * r)) continue;
       if (vineyardWeight(x, z, 1.3) > 0) continue;
+      if (cropWeight(x, z, S) > 0) continue;   // --- crops agent ---
       const lon = T.lon[k], lat = T.lat[k], rain = G.rain[k] / 255;
       // crop mix by district: 0 wheat/barley, 1 canola, 2 pasture, 3 fallow, 4 irrigated
       const riverina = lon > 144.6 && lon < 147.2 && lat < -33.9 && lat > -35.8;

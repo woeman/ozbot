@@ -8,6 +8,7 @@ import { sp, smerge, seasonMaterial, seasonChunks } from "./season.js";   // ---
 import { vineyardWeight } from "./vineyards.js";                        // --- flora agent ---
 import { floraItems } from "./flora.js";                                // --- flora agent ---
 import { agRegion } from "./season.js";                                 // --- flora agent ---
+import { cropCover } from "./crops.js";                                  // --- crops agent ---
 
 // --- flora agent ---
 // Forest canopy LODs. A clump = five crowns merged into one instance (one instance reads as a patch of forest), used
@@ -170,7 +171,7 @@ export class Props {
           if (rnd() < Math.min(1, expected)) {
             const x = T.X[k] + (rnd() - 0.5) * dx, z = T.Z[k] + (rnd() - 0.5) * dz;
             const y = T.heightAt(x, z);
-            if (y > 0.05 && !(kind !== "shrub" && (W[k * nb + B.urban] > 0.25 || (clr(x, z) && rnd() < 0.85)))) {   // flora agent: clearings, none in the suburbs
+            if (y > 0.05 && !(kind !== "shrub" && (W[k * nb + B.urban] > 0.25 || (clr(x, z) && (rnd() < 0.85 || cropCover(T, S, x, z)))))) {   // flora agent: clearings, none in the suburbs
               const sc = base[kind] * Tr.scale * (0.65 + rnd() * 0.7);
               const pal = cols[kind];
               const c = pal[Math.floor(rnd() * pal.length)].clone().multiplyScalar(0.85 + rnd() * 0.3);
@@ -282,6 +283,7 @@ export class Props {
     }
     // and off the wine regions, so the vineyards stay visible
     if (S.vineyards?.enabled !== false) kinds.peak = kinds.peak.filter((q) => vineyardWeight(q.x, q.z) < 0.05);
+    kinds.peak = kinds.peak.filter((q) => !cropCover(T, S, q.x, q.z, q.sx * 0.8));   // --- crops agent --- and off the planted crop cells
     this.peakItems = kinds.peak;
     // --- end landmarks agent ---
     // --- flora agent --- dense canopy: clumps close in, tufts at mid zoom
@@ -363,6 +365,7 @@ export class Props {
     return (x, z) => {
       const l = grid.get(Math.floor(x / cell) + "," + Math.floor(z / cell));
       if (l) for (const [tx, tz, r] of l) if ((x - tx) ** 2 + (z - tz) ** 2 < r * r) return true;
+      if (cropCover(this.T, S, x, z)) return true;   // --- crops agent --- forest stays off the planted crop cells
       return vOn ? vineyardWeight(x, z) > 0.05 : false;
     };
   }
