@@ -37,6 +37,9 @@ Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no se
 | `vendor/kd-linked.mjs` | The farm's rules with no screen, built from [woeman/kurrajong-downs](https://github.com/woeman/kurrajong-downs) (`js/linked/`). Refresh with `tools/sync-farm.sh`. |
 | `hub/advisors/` | The advisory team: six economists in 3D who brief the player, run the lessons and answer questions. See "The advisers" below. |
 | `dist/advisors.js`, `dist/advisors-3d.js` | The advisers' own two bundles. `dist/hub.js` does not contain them and does not need them. |
+| `hub/shocks/` | Milestone 5. `catalogue.js` is every shock (odds, places, tiers, effects, headlines, the "why"). `engine.js` rolls them each month from the weather and the state of the economy, paces them, and applies response cards. `responses.js` is the Treasurer's and Reserve Bank's cards. `managers.js` is the stand-in manager for each business that is not connected yet. Pure, tested under node. |
+| `hub/observe/commentary.js` | The explainer: news items that say why the numbers moved. |
+| `hub/fx/` | What the map draws for events: fire fronts, flood water, cyclones, and arrows from Canberra and Martin Place. See its README. |
 | `dist/hub.js` | The built bundle that `index.html` loads. Committed so the game runs straight from a download. |
 
 ```
@@ -45,6 +48,7 @@ npm run build          # rebuild dist/hub.js after changing hub/ or map/
 npm test               # the seat rules (node)
 npm run test:browser   # plays both seats in a real browser; SHOTS=shots saves screenshots
 npm run test:advisers  # the advisory team in a real browser (slow without a graphics card)
+node tools/calibrate-shocks.mjs 60 6 standard   # 60 years, 6 seeds: output gap, debt and event counts with and without shocks
 ```
 
 The fonts (Cinzel and Alegreya Sans) load from Google Fonts when online and fall back to system fonts
@@ -100,3 +104,22 @@ Its insurers stay inside Mountainside. The hub hears only the share of uninsured
 * `hub/mountain/` holds the hub's side. `tests/mountain.test.mjs` covers it, and `node tools/smoke-mountain.cjs`
   plays a month through the frame in a real browser (slow without a graphics card).
 * The company is saved inside the hub's save and adds a little over 1 MB to it.
+## Shocks, autopilot and Observe mode
+
+- **Random events** arrive on their own: bushfires, floods, cyclones, hail, heatwaves, frost, mouse and locust
+  plagues, drought, foot-and-mouth, pandemics, a trade ban, a global financial crisis, commodity crashes, bank
+  failure, port strikes, blackouts, cyber attacks, and good news too (bumper harvests, record snow, a great
+  vintage, export deals, booms). Weather events follow the season, El Niño or La Niña, and how much fuel has
+  built up. Financial ones follow how stretched the economy is. No more than one severe and two major events
+  run at once, and a breather follows each big one.
+- **Response cards.** A big event asks the Treasurer, and sometimes the Reserve Bank, to choose a response.
+  Each card says what it costs and what it trades away. A seat on autopilot answers by itself.
+- **Insurance.** The Treasury drawer has standing programmes (hazard reduction, biosecurity, grid investment)
+  that make some disasters rarer or milder for a small yearly cost.
+- **Autopilot everywhere.** Businesses that are not connected yet are run by a stand-in manager, which shuts,
+  slows or expands with events and files the same monthly report a real game will.
+- **Observe mode** (welcome screen, the Observe button, or the menu) puts everything on autopilot, slows the
+  clock so each story can be read, moves the camera to it, and shows what happened, why, and what it leads to.
+- **The Events button** opens the console: random events on or off, how rough the world is, and any event set
+  off by hand at any size.
+- Opening the page with `?quiet` starts with random events off.

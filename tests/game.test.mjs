@@ -23,7 +23,7 @@ test("Observe mode runs for years without stopping", () => {
 });
 
 test("a human Governor must decide before each meeting, and the decision is what happens", () => {
-  const g = new HubGame({ seed: 1, seats: { rba: "player" } });
+  const g = new HubGame({ seed: 1, events: false, seats: { rba: "player" } });
   const r = g.step(); // January to February: the Board meets in February
   assert.deepEqual(r.blocked, { seat: "rba", date: "2027-02" });
   assert.equal(g.dateLabel, "January 2027");
@@ -42,14 +42,14 @@ test("a human Governor must decide before each meeting, and the decision is what
 });
 
 test("rate decisions snap to 5 basis points and stay in range", () => {
-  const g = new HubGame({ seed: 1, seats: { rba: "player" } });
+  const g = new HubGame({ seed: 1, events: false, seats: { rba: "player" } });
   assert.equal(g.decideRate(4.62), 4.6);
   assert.equal(g.decideRate(-3), 0.1);
   assert.equal(g.decideRate(99), 15);
 });
 
 test("handing the Bank back to autopilot clears the gate", () => {
-  const g = new HubGame({ seed: 1, seats: { rba: "player" } });
+  const g = new HubGame({ seed: 1, events: false, seats: { rba: "player" } });
   assert.ok(g.gate());
   g.setSeat("rba", "auto");
   assert.equal(g.gate(), null);
@@ -57,7 +57,7 @@ test("handing the Bank back to autopilot clears the gate", () => {
 });
 
 test("a human Treasurer brings down the Budget in May and it starts on 1 July", () => {
-  const g = new HubGame({ seed: 1, seats: { treasurer: "player" } });
+  const g = new HubGame({ seed: 1, events: false, seats: { treasurer: "player" } });
   const r = runTo(g, 12);
   assert.deepEqual(r.blocked, { seat: "treasurer", date: "2027-05" });
   const lines = g.decideFiscal({ purchasesAdj: 0.01, gst: 0.125 }, "budget");
@@ -77,7 +77,7 @@ test("a human Treasurer brings down the Budget in May and it starts on 1 July", 
 });
 
 test("a no-change Budget lets the clock run, and next May asks again", () => {
-  const g = new HubGame({ seed: 1, seats: { treasurer: "player" } });
+  const g = new HubGame({ seed: 1, events: false, seats: { treasurer: "player" } });
   runTo(g, 12);
   g.passBudget();
   assert.equal(runTo(g, 11), null);
@@ -85,8 +85,8 @@ test("a no-change Budget lets the clock run, and next May asks again", () => {
 });
 
 test("an emergency measure starts at once and moves the budget", () => {
-  const a = new HubGame({ seed: 5, seats: { treasurer: "player" } });
-  const b = new HubGame({ seed: 5, seats: { treasurer: "player" } });
+  const a = new HubGame({ seed: 5, events: false, seats: { treasurer: "player" } });
+  const b = new HubGame({ seed: 5, events: false, seats: { treasurer: "player" } });
   b.decideFiscal({ transfersAdj: 0.02 }, "now", "Cost-of-living package");
   runTo(a, 3); runTo(b, 3);
   assert.ok(b.snap.budget.budgetGDP < a.snap.budget.budgetGDP - 0.5);
@@ -94,7 +94,7 @@ test("an emergency measure starts at once and moves the budget", () => {
 });
 
 test("levers are clamped to their ranges and unknown levers are refused", () => {
-  const g = new HubGame({ seed: 1, seats: { treasurer: "player" } });
+  const g = new HubGame({ seed: 1, events: false, seats: { treasurer: "player" } });
   g.decideFiscal({ companyTax: 0.9 });
   assert.equal(g.fiscal().find((l) => l.key === "companyTax").current, 0.4);
   assert.throws(() => g.decideFiscal({ cashRate: 1 }));
@@ -112,7 +112,7 @@ test("every test event can be set off and shows up as a shock", () => {
 });
 
 test("a save resumes exactly where it left off", () => {
-  const g = new HubGame({ seed: 9, seats: { rba: "player" } });
+  const g = new HubGame({ seed: 9, events: false, seats: { rba: "player" } });
   g.decideRate(5.1); runTo(g, 2);
   const save = JSON.parse(JSON.stringify(g.serialize()));
   const h = HubGame.load(save);
