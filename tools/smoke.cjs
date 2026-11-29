@@ -31,6 +31,8 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.match(await text("#brand .date"), /February 2027/);
   assert.match(await text("#inds"), /4\.60%/);
   assert.match(await text("#ticker"), /Reserve Bank/);
+  assert.match(await text("#markets"), /AUD\/USD\s*0\.\d{4}/);
+  assert.match(await text("#markets"), /shares/i);
 
   // run to the Budget: lodge "hold" at each meeting on the way
   for (let i = 0; i < 6 && !/Budget time/.test(await text("#drawer").catch(() => "")); i++) {

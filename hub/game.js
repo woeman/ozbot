@@ -2,6 +2,8 @@
 // runs under node for tests. The screen (hub/ui/) only reads from here and calls these methods.
 import { SharedEconomy, SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES } from "../vendor/ozbot-economy.mjs";
 
+import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
+
 export const SAVE_VERSION = 1;
 export { SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES };
 
@@ -43,12 +45,15 @@ export class HubGame {
       this.budgetDone = opts.save.budgetDone || null;
       this.seed = opts.save.seed;
       this.snap = this.eco.snapshot();
+      this.market = opts.save.market || null;
     } else {
       this.seed = opts.seed ?? 2027;
       this.eco = new SharedEconomy({ seed: this.seed, seats: opts.seats, rbaStance: opts.rbaStance, treasurerStyle: opts.treasurerStyle });
       this.budgetDone = null;
       this.snap = this.eco.advanceMonth(); // January 2027 is on the board when the game opens
     }
+    if (!this.market) { this.market = newMarket(this.snap); this.market.values = valuesOf(this.snap, this.market); }
+    this.lastNews = [];
   }
 
   // ------------------------------------------------------------------ reading
@@ -154,11 +159,26 @@ export class HubGame {
     if (g) return { blocked: g };
     const from = this.snap.month;
     this.snap = this.eco.advanceMonth();
-    return { snap: this.snap, news: this.eco.newsSince(from + 1) };
+    this.market = stepMarket(this.market, this.snap, this.seed);
+    this.lastNews = this.eco.newsSince(from + 1);
+    return { snap: this.snap, news: this.lastNews };
+  }
+
+  // ------------------------------------------------------------------ markets
+  /**
+   * The market strip for the month just played: each ticker's month-end value, last month's, and the
+   * daily path between them (see hub/markets.js for what is modelled and what is illustration).
+   */
+  markets() {
+    const m = this.market, jumpDay = jumpDayFor(this.lastNews);
+    return TICKERS.map((t) => {
+      const to = m.values[t.key], from = m.prev ? m.prev[t.key] : to;
+      return { ...t, from, to, path: tickPath(from, to, { vol: t.vol, abs: t.abs, seed: pathSeed(this.seed, t.key, this.snap.month), jumpDay }) };
+    });
   }
 
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, eco: this.eco.serialize() }; }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize() }; }
   static load(save) { return new HubGame({ save }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }

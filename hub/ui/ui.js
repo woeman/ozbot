@@ -5,6 +5,7 @@ import { SITE_VIEW } from "../pre.js";
 import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths } from "./dom.js";
 import { drawChart } from "./chart.js";
 import { Lens, LENSES } from "./lens.js";
+import { MarketStrip } from "./ticker.js";
 
 const SAVE_KEY = "ozbot.hub.autosave.v1";
 const SPEEDS = [{ label: "1×", ms: 3000 }, { label: "2×", ms: 1200 }, { label: "4×", ms: 400 }];
@@ -29,6 +30,7 @@ export function startHub(oz) {
   const el = { top: $("topbar"), seats: $("seats"), drawer: $("drawer"), side: $("side"), bottom: $("bottombar"), welcome: $("welcome"), toast: $("hubToast") };
   const st = { game: null, playing: false, speed: 0, timer: null, drawer: null, side: null, lens: "off", menu: false, events: false, draftRate: null, draftFiscal: {}, dragging: false, lastNews: null };
   const lens = new Lens(oz);
+  const strip = new MarketStrip($("markets"));
 
   // ------------------------------------------------------------------ helpers
   function toast(msg, ms = 3200) { el.toast.textContent = msg; el.toast.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => (el.toast.style.opacity = 0), ms); }
@@ -61,6 +63,7 @@ export function startHub(oz) {
     if (r.news.length) st.lastNews = r.news.filter((n) => n.major).pop() || r.news[r.news.length - 1];
     if (snap().seats.pendingCash === null) st.draftRate = null;
     onMonth();
+    strip.play(st.game, st.playing ? SPEEDS[st.speed].ms : 1400);
     if (snap().monthInQuarter === 2) autosave();
     // stop at once if the next month needs a decision, so the player is asked before, not after, a pause
     const g = gate();
@@ -342,6 +345,7 @@ export function startHub(oz) {
     clearTimeout(st.timer);
     Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
+    strip.reset(game);
     onMonth(); renderAll();
     const g = gate(); if (g) openDrawer(g.seat);
   }
@@ -382,5 +386,5 @@ export function startHub(oz) {
   if (!resumed) { adopt(new HubGame({ seed: +params.get("seed") || 2027 })); showWelcome(false); }
 
   // for tests and the console
-  window.hub = { st, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { st, strip, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }
