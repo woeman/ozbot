@@ -11,7 +11,7 @@ export const RANGES = {
   "cities.hamlets": [0, 8000, 50], "ocean.caustics": [0, 2, 0.01], "ocean.glitter": [0, 2, 0.01], "lighting.fogTint": [0, 1, 0.01], "lighting.fill": [0, 2, 0.01],
   "terrain.roughness": [0, 1, 0.01], "terrain.stateWash": [0, 0.6, 0.01], "terrain.borderTint": [0, 1, 0.01], "terrain.borderBandKm": [0, 200, 1],
   "borders.width": [0, 15, 0.1], "borders.opacity": [0, 1, 0.01], "borders.riverWidth": [0, 8, 0.1], "borders.riverMaxRank": [0, 13, 1],
-  "trees.density": [0, 3, 0.05], "trees.maxCount": [0, 250000, 1000], "trees.scale": [0.2, 4, 0.05],
+  "trees.density": [0, 3, 0.05], "trees.maxCount": [0, 250000, 1000], "trees.scale": [0.2, 4, 0.05], "trees.nearCropScale": [0.2, 1, 0.01],
   "trees.fadeStartKm": [50, 3000, 10], "trees.fadeEndKm": [100, 4000, 10], "trees.clumping": [0, 1, 0.01],
   "rocks.density": [0, 4, 0.05], "rocks.scale": [0.2, 4, 0.05],
   "cities.scale": [0.3, 3, 0.05], "cities.metroTowers": [0, 300, 1], "cities.brisbaneTowers": [0, 300, 1], "cities.capitalTowers": [0, 150, 1],
@@ -78,6 +78,7 @@ export const RANGES = {
   "crops.buildingFadeStartKm": [50, 2000, 10], "crops.buildingFadeEndKm": [100, 3000, 10], "crops.machineFadeStartKm": [50, 1500, 10], "crops.machineFadeEndKm": [100, 2000, 10],
   "crops.trainFadeStartKm": [50, 1500, 10], "crops.trainFadeEndKm": [100, 2000, 10],
   // --- end crops agent ---
+  "biomes.grassDowns": [0, 1, 0.01],
   "quality.maxPixelRatio": [0.5, 3, 0.05], "quality.shadowMapSize": [512, 4096, 512],
   // --- transport agent ---
   "transport.highwayWidth": [0, 4, 0.05], "transport.highwayOpacity": [0, 1, 0.01], "transport.railWidth": [0, 4, 0.05], "transport.railOpacity": [0, 1, 0.01],

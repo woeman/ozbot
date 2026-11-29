@@ -151,3 +151,9 @@ screenshots/        option comparison + extras
 2. How strong should the elevation be? Real Australia is very flat, so even 28x reads as gentle.
 3. Should state borders be bold Civ-style bands (like B) or subtle lines?
 4. Do you want neighbouring land (PNG, Indonesia, New Zealand) as greyed-out context, or ocean only?
+
+### Fixes (after round 5)
+- **Barkly Tableland and the central-west Queensland downs** are now open Mitchell grass country: gold-grey grassland with only scattered trees (Colour zones → `grassDowns`).
+- **Sydney Harbour** (and the other drawn estuaries) stay clear of city buildings, so the harbour now shows between the CBD and North Sydney.
+- **Trees beside crop fields and in farm country** are drawn at about half size (Trees → `nearCropScale`).
+- **Clouds** fade out completely below 320 km camera distance; their shadows stay (Weather → `hideBelowKm`).

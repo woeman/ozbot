@@ -4,6 +4,24 @@ import { B } from "./terrain.js";
 // --- cities agent --- building kit, instanced house kits and LOD sets live in citykit.js
 import { Mesher, KitSet, lin, shade, mixc, WIN_NONE, WIN_OFFICE, WIN_HOME, staticMaterial, staticDepth, kitMaterial, kitDepth, houseKit, queenslanderKit, terraceKit } from "./citykit.js";
 import { moreIcons } from "./landmarks2.js";
+import { ESTUARIES } from "./rivers.js";
+// harbours and estuaries drawn by the river ribbon: keep buildings off the water
+const EST_SEGS = (() => {
+  const out = [];
+  for (const [, hw, , line] of ESTUARIES) {
+    const p = line.map(([lo, la]) => toXZ(lo, la)), r = hw * 1.1 + 0.15;
+    for (let i = 0; i < p.length - 1; i++) { const [ax, az] = p[i], [bx, bz] = p[i + 1]; out.push([ax, az, bx, bz, r, Math.min(ax, bx) - r, Math.max(ax, bx) + r, Math.min(az, bz) - r, Math.max(az, bz) + r]); }
+  }
+  return out;
+})();
+function onEstuary(x, z) {
+  for (const [ax, az, bx, bz, r, x0, x1, z0, z1] of EST_SEGS) {
+    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+    const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    if ((x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2 < r * r) return true;
+  }
+  return false;
+}
 
 const GLASS = ["#8fb1c6", "#a9c3d2", "#6f8fa6", "#9db7b0", "#b8c8d4", "#5f7d92", "#7d9fb5", "#a3b5bf"];
 const STONE = ["#d9d2c4", "#cfc6b4", "#e3dfd6", "#b9a48a", "#c9b79a", "#e8e2d4"];
@@ -75,6 +93,7 @@ export class Cities {
     const T = this.T, k = T.indexAt(x, z);
     if (k < 0 || T.G.mask[k] < 140 || T.lakeType[k]) return false;
     if (this.gy(x, z) < this.minLand) return false;
+    if (onEstuary(x, z)) return false;
     for (const q of this.keep) if ((x - q[0]) ** 2 + (z - q[1]) ** 2 < q[2] * q[2]) return false;
     return true;
   }
