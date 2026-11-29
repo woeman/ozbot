@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OzBot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="hub/hub.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="labels"></div>
+
+<!-- The map prototype's own panels. The hub keeps them in the page (the map code writes to them) but out of sight. -->
+<div id="mapHud" hidden>
+  <div id="title"><span id="preset"></span><div id="presetBtns"></div></div>
+  <div id="date"></div><div id="site"></div>
+</div>
+<div id="fps"></div>
+<!-- Camera buttons, wired by the map code, so nothing needs a right-click or a mouse wheel. -->
+<div id="nav" aria-label="Camera controls">
+  <button data-k="yaw" data-d="1" title="Rotate left (Q)">&#x21BA;</button>
+  <button data-k="tilt" data-d="-1" title="Tilt down (F)">&#x25B2;</button>
+  <button data-k="yaw" data-d="-1" title="Rotate right (E)">&#x21BB;</button>
+  <button data-k="zoom" data-d="-1" title="Zoom out (-)">&minus;</button>
+  <button id="navN" data-k="north" data-d="0" title="Face north, reset tilt">N</button>
+  <button data-k="zoom" data-d="1" title="Zoom in (+)">+</button>
+  <button data-k="home" data-d="0" title="Whole map (Home)">&#x2302;</button>
+  <button data-k="tilt" data-d="1" title="Tilt up (R)">&#x25BC;</button>
+  <button data-k="help" data-d="0" title="How to move the map">?</button>
+</div>
+<div id="help" style="display:none">
+  <b>Drag</b> to move the map. <b>Scroll</b> or <b>pinch</b> to zoom.<br>
+  On a trackpad, <b>two fingers</b> move the map. <b>Shift-drag</b> turns and tilts it.<br>
+  <b>W A S D</b> or arrows move, <b>Q E</b> turn, <b>R F</b> tilt, <b>+ −</b> zoom, <b>Home</b> shows all of Australia.<br>
+  <b>Space</b> plays and pauses. Click a <b>marker</b> to visit a business.
+</div>
+<div id="toast"></div>
+
+<!-- The hub. Everything below is built by hub/ui/. -->
+<header id="topbar" class="hub"></header>
+<aside id="seats" class="hub"></aside>
+<aside id="drawer" class="hub" hidden></aside>
+<aside id="side" class="hub" hidden></aside>
+<footer id="bottombar" class="hub"></footer>
+<div id="welcome" class="hub" hidden></div>
+<div id="hubToast" class="hub"></div>
+
+<div id="loading">Loading the map of Australia…</div>
+<script src="map/data/ozdata.js"></script>
+<script src="map/data/ozregions.js"></script>
+<script src="map/data/ozregions-sa3.js"></script>
+<script src="map/data/oztransport.js"></script>
+<script src="map/settings.js"></script>
+<script src="dist/hub.js"></script>
+</body>
+</html>
