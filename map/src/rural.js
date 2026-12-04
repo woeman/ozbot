@@ -156,7 +156,7 @@ export class Rural {
     this.sets = []; this.geos = []; this.counts = { paddocks: 0, stations: 0 }; this.tris = 0;
     // --- flora agent ---
     this.farmFade = { value: new THREE.Vector4(380, 760, 0, 0) };
-    const fm = seasonMaterial(this.farmFade, { value: new THREE.Vector2(0, 1) }, "farmtile", { polygonOffset: 1 });
+    const fm = seasonMaterial(this.farmFade, { value: new THREE.Vector2(0, 1) }, "farmtile", { polygonOffset: 1, crops: true });
     this.farmMat = fm.mat; this.farmDepth = fm.depth;
     // --- end flora agent ---
   }

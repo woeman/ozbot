@@ -53,7 +53,7 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     if (w && typeof w === "object") {
       if (typeof w.season === "string") name = cap(w.season); else if (w.season && w.season.name) { name = w.season.name; icon = w.season.icon || icon; }
       headline = w.headline || "";
-      for (const r of (Array.isArray(w.regions) ? w.regions : []).slice(0, 7)) {
+      for (const r of (Array.isArray(w.regions) ? w.regions : []).slice(0, 6)) {   // six rows and the hint keep this card no taller than its neighbours
         if (typeof r === "string") rows.push([r, ""]);
         else if (r) rows.push([`${r.icon ? r.icon + " " : ""}${r.name || r.region || r.state || r.label || ""}`, (r.name ? r.label : "") || r.text || r.summary || r.headline || r.condition || r.weather || "", r]);
       }

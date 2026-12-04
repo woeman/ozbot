@@ -106,7 +106,7 @@ export class Vineyards {
     this.T = terrain; this.group = new THREE.Group(); scene.add(this.group);
     this.fade = { value: new THREE.Vector4(600, 1100, 0, 0) };
     this.grow = { value: new THREE.Vector2(0, 1) };
-    const m = seasonMaterial(this.fade, this.grow, "vines", { polygonOffset: 1 });
+    const m = seasonMaterial(this.fade, this.grow, "vines", { polygonOffset: 1, crops: true });
     this.mat = m.mat; this.depth = m.depth;
     const b = seasonMaterial(this.fade, this.grow, "vinebld");
     this.bmat = b.mat; this.bdepth = b.depth;

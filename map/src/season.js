@@ -113,14 +113,16 @@ float floraScale(out float bl) {
 }`;
 
 // fade: { value: Vector4(outStart, outEnd, inStart, inEnd) }, grow: { value: Vector2(refKm, max) }
-export function seasonMaterial(fade, grow, key, { polygonOffset = 0, roughness = 0.9 } = {}) {
+// `crops: true` for the materials that really have crop parts (farm tiles, vineyards): only those read the weather
+// patterns (one texture lookup per crop vertex). Trees and flowers, millions of vertices, are left exactly as they were.
+export function seasonMaterial(fade, grow, key, { polygonOffset = 0, roughness = 0.9, crops = false } = {}) {
   const uniforms = (sh) => { sh.uniforms.uCamPos = camUniform; sh.uniforms.uFade = fade; sh.uniforms.uGrow = grow; sh.uniforms.uMonth = monthUniform; };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true });
   if (polygonOffset) { mat.polygonOffset = true; mat.polygonOffsetFactor = -polygonOffset; mat.polygonOffsetUnits = -polygonOffset * 2; }
   mat.onBeforeCompile = (sh) => {
-    uniforms(sh); patUniforms(sh);
+    uniforms(sh); if (crops) patUniforms(sh);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\n" + COMMON + PAT_GLSL + CROP_GLSL)
+      .replace("#include <common>", "#include <common>\n" + COMMON + (crops ? PAT_GLSL : "vec3 wPatTint(vec3 c, vec2 pt, float amt) { return c; }\n") + CROP_GLSL)
       .replace("#include <color_vertex>", `
         float _bl; float _fs = floraScale(_bl);
         vColor = color;
@@ -128,7 +130,7 @@ export function seasonMaterial(fade, grow, key, { polygonOffset = 0, roughness =
         else if (aSlot > -0.5) {
           float pk = aSlot < 1.5 ? aSeason.x : aSeason.y;
           float ct = mod(aSlot, 2.0) < 0.5 ? mod(pk, 8.0) : floor(pk / 8.0);
-          vColor *= cropCol(ct, uMonth, wPat((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz)) * instanceColor;
+          vColor *= cropCol(ct, uMonth, ${crops ? "wPat((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz)" : "vec2(0.0)"}) * instanceColor;
         }
         else if (aSlot > -1.5) {}
         else vColor *= instanceColor;`)

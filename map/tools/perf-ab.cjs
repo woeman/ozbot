@@ -2,6 +2,8 @@
 // other load on the machine cancels out:   node map/tools/perf-ab.cjs <folder of the OLD build> [frames] [rounds]
 // (the old build's folder needs index.html, dist/hub.js, map/data/*.js, map/settings.js, hub/hub.css). The new build is
 // this checkout. For each view it times, in turn: the old build, the new build with detail textures off, and with them on.
+// CAUTION: wall-clock times here swing a lot on a busy machine, and an old folder with only those files draws
+// differently from a full checkout. For numbers to quote, use perf-cpu.cjs with complete checkouts (git worktree).
 const { chromium } = require("playwright");
 const path = require("path");
 const VIEWS = [
