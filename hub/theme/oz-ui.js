@@ -10,6 +10,7 @@
 //   OzUI.radio.toggle() / next() / prev() / tune(stationId) / setVolume(0..1)
 //   OzUI.radio.ambience(kind, level) weather sound bed under the music: "rain" | "storm" | "fire" | null, level 0..1
 //   OzUI.radio.duck(on)              lower the music (cut-scenes, voice). OzUI.radio.active() -> true when it plays
+//   OzUI.radio.mute(on)              hard silence without touching the saved settings (automated tests, a hidden tab)
 //   OzUI.goal(el, { kicker, title, why })  big obvious goal banner. Returns { update({ value 0..1, label, status }) }
 //                                    status: "ok" | "warn" | "bad" | "won" | "lost" colours the bar.
 //   OzUI.season(month, south=true)   { name: "Summer", key: "summer", icon } for month 1..12 (southern hemisphere)
@@ -143,7 +144,7 @@ class Radio {
     const url = new URL(t.src, document.baseURI).href;
     if (this.el.src !== url) this.el.src = url;
     this.el.volume = this._vol();
-    if (!this.started) return;              // wait for the first click or key
+    if (!this.started || this.muted) return; // wait for the first click or key; a muted radio loads nothing
     const p = this.el.play(); if (p && p.catch) p.catch(() => {});
     this._emit();
   }
@@ -152,16 +153,18 @@ class Radio {
   prev() { this.idx = Math.max(0, this.idx - 1); if (this.on) this._play(); this._save(); this._emit(); }
   tune(id) { if (!this.stations.some((s) => s.id === id)) return; this.stationId = id; this.idx = Math.floor(Math.random() * 1000); this.on = true; this._play(); this._save(); this._emit(); }
   setVolume(v) { this.volume = Math.max(0, Math.min(1, +v)); if (this.el) this.el.volume = this._vol(); this._ambApply(); this._save(); this._emit(); }
-  duck(on) { this.ducked = !!on; if (this.el) this.el.volume = this._vol(); }
+  duck(on) { on = !!on; if (on === this.ducked) return; this.ducked = on; if (this.el) this.el.volume = this._vol(); }
+  /** Hard silence (music and weather bed) that is not saved: for automated tests and the like. */
+  mute(on = true) { this.muted = !!on; if (this.el) this.el.muted = this.muted; if (this.amb.el) this.amb.el.muted = this.muted; }
   /** kind: "rain" | "storm" | "fire" | null. The bed needs `ambience` sources set in configure({ ambience }). */
   ambience(kind, level = 1) { this.amb.kind = kind; this.amb.level = Math.max(0, Math.min(1, level)); this._ambApply(); }
   setAmbienceSources(map) { this.ambSrc = map; this._ambApply(); }
   _ambApply() {
     if (!this.ambSrc || typeof Audio === "undefined") return;
     const src = this.amb.kind && this.ambSrc[this.amb.kind];
-    if (!this.amb.el) { this.amb.el = new Audio(); this.amb.el.loop = true; }
+    if (!this.amb.el) { this.amb.el = new Audio(); this.amb.el.loop = true; this.amb.el.muted = !!this.muted; }
     const a = this.amb.el;
-    if (!src || this.amb.level <= 0.01 || !this.started) { a.pause(); return; }
+    if (!src || this.amb.level <= 0.01 || !this.started || this.muted) { a.pause(); return; }
     const url = new URL(src, document.baseURI).href;
     if (a.src !== url) a.src = url;
     a.volume = Math.min(1, 0.6 * this.amb.level * Math.max(0.35, this.volume));

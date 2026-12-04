@@ -8,6 +8,7 @@ import { Station, STATION_SITE, stationEconomy } from "./station/station.js";
 import { ShockEngine, DIFFICULTY, PROGRAMS } from "./shocks/engine.js";
 import { Managers } from "./shocks/managers.js";
 import { commentary } from "./observe/commentary.js";
+import { goalState, GOAL } from "./goal.js";
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
 
 export const SAVE_VERSION = 1;
@@ -44,7 +45,7 @@ const round = (x, step) => Math.round(x / step) * step;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export class HubGame {
-  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle, difficulty, events (false = no random events) } or { save }; either with mountainEngine: { api, ctx } */
+  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle, difficulty, events (false = no random events), mode ("campaign" or "sandbox") } or { save }; either with mountainEngine: { api, ctx } */
   constructor(opts = {}) {
     if (opts.save) {
       if (opts.save.v !== SAVE_VERSION) throw new Error("This save is from a different version of the hub.");
@@ -61,6 +62,10 @@ export class HubGame {
     }
     if (!this.market) { this.market = newMarket(this.snap); this.market.values = valuesOf(this.snap, this.market); }
     this.lastNews = [];
+    // The goal (hub/goal.js): campaign (to the 2030 election) or sandbox, counted from `start`. Optional in a save;
+    // a save from before it existed is a campaign from January 2027. `seen` = the election result has been shown.
+    const gl = (opts.save && opts.save.goal) || {};
+    this.goalInfo = { mode: (opts.save ? gl.mode : opts.mode) === "sandbox" ? "sandbox" : "campaign", start: gl.start || (opts.save ? GOAL.start : this.snap.date), seen: !!gl.seen };
     // Shocks (milestone 5): the roller, the stand-in managers for the unconnected businesses, and the
     // explainer's memory. A save from before milestone 5 has none of them and starts them fresh.
     const sv = opts.save || {};
@@ -93,6 +98,8 @@ export class HubGame {
     const a = h[h.length - 1][key], b = h[h.length - 2][key];
     return typeof a === "number" && typeof b === "number" ? a - b : 0;
   }
+  /** Where the game stands against its goal (hub/goal.js). */
+  goal() { return goalState(this.history, this.goalInfo); }
   /** Months until the next of each calendar event, for the "coming up" line. */
   comingUp() {
     const out = [], cal = this.snap.calendar;
@@ -352,7 +359,7 @@ export class HubGame {
   }
 
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize(), station: this.station.serialize(), shocks: this.shocks.serialize(), managers: this.managers.serialize(), notes: this.notes }; }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize(), station: this.station.serialize(), shocks: this.shocks.serialize(), managers: this.managers.serialize(), notes: this.notes, goal: { ...this.goalInfo } }; }
   static load(save, opts = {}) { return new HubGame({ ...opts, save }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }
