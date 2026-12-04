@@ -32,23 +32,21 @@ export class MarketStrip {
     for (const t of list) { const c = this.cells[t.key]; if (c) { c.open = t.from; c.t = t; } }
     const step = (i) => { for (const t of list) { const c = this.cells[t.key]; if (c) this._tick(c, t.path[i]); } };
     if (this.calm || ms < 150) { for (let i = 0; i < n; i++) step(i); this._idle(); return; }
+    // Calm on purpose (Will, 2026-12-04: the flashing was overwhelming): the prices move through the month in a
+    // few quiet steps, at most about four a second, with no flashing, and stand still between months.
+    const every = Math.max(250, (ms * 0.9) / n), per = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((ms * 0.9) / every))));
     let i = 0;
-    this.timer = setInterval(() => { step(i++); if (i >= n) { clearInterval(this.timer); this._idle(); } }, Math.max(16, (ms * 0.9) / n));
+    this.timer = setInterval(() => {
+      const end = Math.min(n, i + per);
+      for (; i < end; i++) { for (const t of list) { const c = this.cells[t.key]; if (c) this._tick(c, t.path[i], i === end - 1); } }
+      if (i >= n) clearInterval(this.timer);
+    }, every);
   }
-  // between months the last price flickers a little, as a quiet market does, and settles back
-  _idle() {
-    clearInterval(this.idle);
-    if (this.calm) return;
-    this.idle = setInterval(() => {
-      const keys = Object.keys(this.cells), c = this.cells[keys[Math.floor(Math.random() * keys.length)]];
-      const end = c.hist[c.hist.length - 1], wob = (c.t.abs ? c.t.vol * 10 : c.t.vol * Math.abs(end)) * 0.25 * (Math.random() * 2 - 1);
-      this._paint(c, c.shown === end ? end + wob : end, c.shown === end ? wob : end - c.shown, false);
-    }, 700);
-  }
-  _tick(c, v) {
-    const d = v - c.shown;
+  // Between months the prices stand still (they used to flicker).
+  _idle() { clearInterval(this.idle); }
+  _tick(c, v, show = true) {
     c.hist.push(v); if (c.hist.length > SPARK) c.hist.shift();
-    this._paint(c, v, d, true);
+    if (show) this._paint(c, v, 0, true); else c.shown = v;
   }
   _paint(c, v, d, redraw = true) {
     c.shown = v;
@@ -57,10 +55,6 @@ export class MarketStrip {
     const flat = Math.abs(mo) < (c.t.abs ? 0.005 : 0.05);
     c.chg.textContent = flat ? "–" : (mo > 0 ? "▲" : "▼") + Math.abs(mo).toFixed(c.t.abs ? 2 : 1) + (c.t.abs ? "" : "%");
     c.chg.className = "mk-c " + (flat ? "" : mo > 0 ? "up" : "down");
-    if (d && !this.calm) {
-      c.cell.classList.remove("flash-up", "flash-down"); void c.cell.offsetWidth; // restart the flash
-      c.cell.classList.add(d > 0 ? "flash-up" : "flash-down");
-    }
     if (redraw) this._spark(c);
   }
   _spark(c) {

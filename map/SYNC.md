@@ -17,3 +17,12 @@ What the hub relies on, and nothing else:
 - `SITE_STYLE` exported from `src/markers.js`, and state name labels with class `lbl-state`.
 
 `hub/pre.js` replaces the prototype's five site positions with OzBot's (the vineyard is at Renmark).
+
+## Local edits (keep these after a sync)
+
+The map is the one copy the hub does edit, in two places, for the OzBot camera controls (the same on every map in
+the game, see `hub/nav/oz-nav.js`). Re-apply them if a sync brings the old versions back:
+
+- `src/camera.js` `update()`: WASD move; J/L turn (with Q/E and the left/right arrows); I tilts toward the horizon and
+  K looks straight down (with F/R and the up/down arrows). The arrows no longer move the map.
+- Draw-cost changes for smooth play on laptops: see the notes marked `OzBot perf` in `src/`.

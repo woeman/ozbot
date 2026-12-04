@@ -178,7 +178,7 @@ export function startAdvisors({ hub, oz, base }) {
   }
 
   // ------------------------------------------------------------------ keeping up with the game
-  function uiState() { return { drawer: hub.st.drawer, side: hub.st.side, lens: hub.st.lens, farmOpen: !!(hub.farm && hub.farm.isOpen), panelSeen: st.panelSeen }; }
+  function uiState() { return { drawer: hub.st.drawer, side: hub.st.side, lens: hub.st.lens, farmOpen: !!(hub.farm && hub.farm.isOpen), gameOpen: !!(document.getElementById("farmPlay") || document.getElementById("mountainPlay")), panelSeen: st.panelSeen }; }
   function signature() {
     const g = hub.game; if (!g) return "";
     const s = g.snap, sd = hub.st.side;
@@ -221,7 +221,7 @@ export function startAdvisors({ hub, oz, base }) {
     } else if (curGone && st.tip && !st.tip.id.startsWith("hello-") && Date.now() - st.tipAt > 5000 && !cand) { st.tip = null; }
     renderBubble(); renderDock();
     if (st.panel) renderPanel();
-    if (st.stage) st.stage.setVisible(!ui.farmOpen && !document.body.classList.contains("clean"));
+    if (st.stage) st.stage.setVisible(!ui.farmOpen && !ui.gameOpen && !document.body.classList.contains("clean"));
   }
 
   setWho(st.who);

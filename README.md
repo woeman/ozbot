@@ -14,7 +14,7 @@ The other four businesses are on the map but not yet playable.
 Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no server and no install.
 
 - Choose a seat: Reserve Bank Governor, Treasurer, both, or Observe (both on autopilot).
-- **Play** runs one month at a time (Space pauses). The clock stops when your seat owes a decision:
+- **Play** runs one month at a time (Enter plays and pauses; Space clicks whatever is under the pointer). The clock stops when your seat owes a decision:
   the Governor before each of the eight Board meetings a year, the Treasurer before the May Budget.
 - Click a number on the top bar for its chart, the news line for the full news, and a map marker for
   what that business faces this month.
@@ -25,8 +25,10 @@ Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no
   A manager runs it while you are away. Finishing a month on the farm moves the whole country on a month.
 - **Events** sets off a drought, a cyclone, a Chinese property slump and so on, for testing.
 - The game saves itself in the browser every quarter. The menu saves to and loads from a file.
-- No right-click is needed. Drag moves the map, scroll or pinch zooms, Shift-drag
-  turns it, and the buttons at the bottom left do the same.
+- No right-click is needed. Drag moves the map, scroll or pinch zooms (two fingers on a trackpad slide it), Shift-drag
+  turns and tilts it, W A S D move, the left and right arrows turn, up and down tilt, and the buttons at the bottom left
+  do the same. The farm, the station and Mountainside use exactly the same controls (`hub/nav/oz-nav.js`, copied into
+  each game by `tools/sync-nav.sh`).
 
 ## How it is put together
 

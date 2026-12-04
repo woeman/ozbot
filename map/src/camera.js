@@ -3,7 +3,7 @@ import * as THREE from "three";
 // Civilization-style strategy camera:
 //  - left drag pans (the ground point under the cursor stays under the cursor)
 //  - wheel zooms toward the cursor; tilt follows zoom (top-down when far, angled when close)
-//  - right drag (or Q/E, R/F) rotates and adjusts tilt; WASD / arrows pan; edge scroll optional
+//  - right drag (or Q/E, left/right arrows) rotates, up/down arrows (or R/F) tilt; WASD pans; edge scroll optional
 //  - Mac friendly: Shift / Option / Ctrl / Cmd + drag rotates and tilts; trackpad two-finger
 //    scroll pans and pinch zooms; Safari two-finger rotate turns the map; touch screens get
 //    one-finger pan and two-finger pinch / twist / tilt. On-screen buttons call nudge().
@@ -170,10 +170,12 @@ export class CivCamera {
     // keyboard pan / rotate / tilt
     const sp = this.dist * 0.9 * S.panSpeed * dt;
     let mx = 0, mz = 0;
-    if (this.keys.has("w") || this.keys.has("arrowup")) mz -= 1;
-    if (this.keys.has("s") || this.keys.has("arrowdown")) mz += 1;
-    if (this.keys.has("a") || this.keys.has("arrowleft")) mx -= 1;
-    if (this.keys.has("d") || this.keys.has("arrowright")) mx += 1;
+    // OzBot camera controls (the same on every map in the game, see hub/nav/oz-nav.js): WASD move,
+    // J/L turn, I tilts toward the horizon, K looks straight down (the arrows, Q/E and R/F do the same).
+    if (this.keys.has("w")) mz -= 1;
+    if (this.keys.has("s")) mz += 1;
+    if (this.keys.has("a")) mx -= 1;
+    if (this.keys.has("d")) mx += 1;
     if (S.edgeScroll && this.mouseIn && !this.drag) {
       if (this.mouse.x > 0.96) mx += 1; if (this.mouse.x < -0.96) mx -= 1;
       if (this.mouse.y > 0.94) mz -= 1; if (this.mouse.y < -0.94) mz += 1;
@@ -185,10 +187,10 @@ export class CivCamera {
     if (this.hold.yaw) this.goalYaw += this.hold.yaw * dt * 1.2;
     if (this.hold.tilt) this.goalTilt = THREE.MathUtils.clamp(this.goalTilt + this.hold.tilt * dt * 0.8, -0.6, 0.6);
     if (this.hold.zoom) this.goalDist = THREE.MathUtils.clamp(this.goalDist * (1 - this.hold.zoom * dt * 1.5), S.minDistKm, S.maxDistKm);
-    if (this.keys.has("q")) this.goalYaw += dt * 1.2;
-    if (this.keys.has("e")) this.goalYaw -= dt * 1.2;
-    if (this.keys.has("r")) this.goalTilt = Math.min(0.6, this.goalTilt + dt * 0.8);
-    if (this.keys.has("f")) this.goalTilt = Math.max(-0.6, this.goalTilt - dt * 0.8);
+    if (this.keys.has("j") || this.keys.has("q") || this.keys.has("arrowleft")) this.goalYaw += dt * 1.2;
+    if (this.keys.has("l") || this.keys.has("e") || this.keys.has("arrowright")) this.goalYaw -= dt * 1.2;
+    if (this.keys.has("k") || this.keys.has("r") || this.keys.has("arrowdown")) this.goalTilt = Math.min(0.6, this.goalTilt + dt * 0.8);
+    if (this.keys.has("i") || this.keys.has("f") || this.keys.has("arrowup")) this.goalTilt = Math.max(-0.6, this.goalTilt - dt * 0.8);
     if (this.keys.has("=") || this.keys.has("+")) this.goalDist = Math.max(S.minDistKm, this.goalDist * (1 - dt * 1.5));
     if (this.keys.has("-")) this.goalDist = Math.min(S.maxDistKm, this.goalDist * (1 + dt * 1.5));
     const k = 1 - Math.pow(S.smoothing, dt * 10);

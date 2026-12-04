@@ -347,7 +347,7 @@ export function startHub(oz) {
     const up = st.game.comingUp()[0];
     const n = st.lastNews;
     put(clear(el.bottom), 
-      h("button", { id: "play", class: "primary", title: "Space", onclick: () => decideOrPlay() }, g ? "Decide" : st.playing ? "❚❚ Pause" : "▶ Play"),
+      h("button", { id: "play", class: "primary", title: "Enter", onclick: () => decideOrPlay() }, g ? "Decide" : st.playing ? "❚❚ Pause" : "▶ Play"),
       h("button", { id: "step", title: "Advance one month", disabled: st.playing, onclick: () => stepOnce() }, "+1 month"),
       h("div", { class: "seg", role: "group", "aria-label": "Speed" }, SPEEDS.map((sp, i) => h("button", { class: i === st.speed ? "on" : "", onclick: () => { st.speed = i; if (st.playing) setPlaying(true); else renderBottom(); } }, sp.label))),
       h("div", { id: "next", text: g ? (g.shock ? `${g.title}: your response is needed` : g.seat === "rba" ? "Waiting for the Governor" : "Waiting for the Treasurer") : `${up.label} ${inMonths(up.inMonths)}` + (s.provisional ? "" : " · quarter confirmed") }),
@@ -413,13 +413,25 @@ export function startHub(oz) {
   function renderAll() { renderTop(); renderSeats(); if (!st.dragging) renderDrawer(); renderSide(); renderBottom(); }
 
   // ------------------------------------------------------------------ keys
+  let px = null, py = null;
+  window.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") { px = e.clientX; py = e.clientY; } }, { passive: true });
+  document.addEventListener("pointerleave", () => { px = py = null; });
+  function spaceClick() {
+    const x = px ?? window.innerWidth / 2, y = py ?? window.innerHeight / 2, target = document.elementFromPoint(x, y);
+    if (!target) return;
+    const cam = window.oz && window.oz.camera;
+    if (target.id === "c" && cam && cam.onClick) { cam.onClick(cam._ndc({ clientX: x, clientY: y })); return; }
+    (target.closest("button, a, [role='button'], .lbl-site") || target).click();
+  }
   window.addEventListener("keydown", (e) => {
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement;
     const k = e.key.toLowerCase();
     // the map prototype's own H (hide panels) and T (free-running clock) keys do not apply inside the hub
     if (k === "h" || k === "t") { e.stopPropagation(); return; }
     if (typing || !st.game || !el.welcome.hidden || farm.isOpen || mountain.isOpen || station.isOpen) return;
-    if (e.key === " " && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); decideOrPlay(); }
+    // Enter plays the month; Space clicks whatever is under the pointer (the same on every map in OzBot, hub/nav/oz-nav.js)
+    if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLAnchorElement)) { e.preventDefault(); decideOrPlay(); }
+    if (e.key === " " && !(e.target instanceof HTMLButtonElement) && !e.repeat) { e.preventDefault(); spaceClick(); }
     if (e.key === "Escape") { if (st.menu) { st.menu = false; renderMenu(); } else if (sx.escape()) { /* closed a popup */ } else if (st.side) closeSide(); else if (st.drawer) closeDrawer(); }
   }, true);
   window.addEventListener("beforeunload", () => { if (st.game) autosave(); });

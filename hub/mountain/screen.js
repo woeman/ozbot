@@ -60,6 +60,8 @@ export function createMountainScreen(hooks) {
   let mapRender = null;
   const restMap = (rest) => {
     const r = window.oz && window.oz.renderer; if (!r) return;
+    // window.oz.paused stops the whole map loop (map/src/main.js), not just its drawing.
+    window.oz.paused = !!rest;
     if (rest && !mapRender) { mapRender = r.render; r.render = () => {}; }
     else if (!rest && mapRender) { r.render = mapRender; mapRender = null; }
   };
