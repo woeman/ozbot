@@ -76,6 +76,7 @@ function main() {
   const sky = new Sky(scene, renderer);
   sky.sun.shadow.mapSize.set(S.quality.shadowMapSize, S.quality.shadowMapSize);
   const weather = new Weather(scene, terrain, ocean, sky); // --- weather agent ---
+  terrain.wx = weather; // --- polish --- the terrain's seasonal paint reads the weather patterns (drought, flood rain, snow)
   const props = new Props(scene, terrain);
   const cities = new Cities(scene, terrain);
   const landmarks = new Landmarks(scene, terrain);
@@ -129,7 +130,15 @@ function main() {
     water.rebuildHeights(S); // --- water agent ---
     if (markers) for (const it of markers.items) { it.base.y = Math.max(0, terrain.heightAt(it.base.x, it.base.z)); it.group.position.y = it.base.y; }
   }
-  function colours() { terrain.updateColours(S, S.lighting.month); lastMonth = S.lighting.month; }
+  // --- polish --- a month ticking over (or the weather patterns changing) cross-fades the ground paint instead of popping
+  let lastPat = 0, shownMonth = null, perfNoDetail = false;
+  const forceDetail = params.get("detail") === "1";
+  function colours() {
+    const m = S.lighting.month, d = Math.abs(((m - lastMonth + 18) % 12) - 6), pv = weather.patVersion;   // d = months apart, the short way round
+    const fade = !S.lighting.autoTime && shownMonth !== null && d < 1.6 && (d > 0.4 || pv !== lastPat);
+    terrain.updateColours(S, m, fade); lastMonth = m; lastPat = pv;
+  }
+  // --- end polish ---
   function biomes() { terrain.updateBiomes(S); colours(); }
   function buildProps() {
     props.rebuild(S, S.lighting.month);
@@ -249,7 +258,7 @@ function main() {
     // --- end landmarks agent ---
     ocean: () => applyLive(),
     weather: () => weather.apply(S), // --- weather agent ---
-    lighting: (k) => { if (k === "month") colours(); },
+    lighting: (k) => { if (k === "month" || k === "seasonTint" /* polish */) colours(); },
     ui: () => applyUI(),
     // --- transport agent ---
     transport: (k) => { if (k === "hideTracksNearHighways") { roads.lines = trackLines(); roads.rebuild(); } applyLive(); },
@@ -385,6 +394,21 @@ function main() {
       L.month = ((L.month - 1 + (L.monthsPerMinute * dt) / 60) % 12) + 1;
       if (Math.abs(L.month - lastMonth) > 0.12) colours();
     }
+    // --- polish --- the month the map SHOWS eases toward the month the game is in (about a second per month), so
+    // crops, flowers, snow and the sky change smoothly when the hub steps a month; the ground paint cross-fades with it
+    const realMonth = L.month;
+    {
+      const d = shownMonth === null ? 0 : ((realMonth - shownMonth + 18) % 12) - 6;
+      if (L.autoTime || shownMonth === null || Math.abs(d) < 0.01 || Math.abs(d) > 1.6) shownMonth = realMonth;
+      else shownMonth = ((shownMonth + Math.sign(d) * Math.min(Math.abs(d), dt / 1.2) - 1 + 12) % 12) + 1;
+      L.month = shownMonth;
+      const sm = terrain.uniforms.uSeasonMix; if (sm.value < 1) sm.value = Math.min(1, sm.value + dt / 1.2);
+      // close-zoom detail textures: loaded once when first wanted, faded in by camera distance, off on Low quality
+      const detOn = S.quality.detailTextures !== false && (!perfNoDetail || forceDetail);
+      if (detOn && terrain.detail.state === "off" && (ctl.dist < 1200 || time > 4)) terrain.detail.load(renderer);
+      terrain.uniforms.uDetail.value = detOn && terrain.detail.ready ? (S.terrain.detailTextures ?? 1) * (1 - THREE.MathUtils.smoothstep(ctl.dist, 280, 560)) : 0;
+    }
+    // --- end polish ---
     ctl.update(dt);
     camUniform.value.copy(camera.position);
     const env = sky.update(S, ocean, ctl.target, ctl.dist);
@@ -407,6 +431,7 @@ function main() {
     water.update(dt, camera.position, ctl.dist, S, time, env); // --- water agent ---
     weather.update(dt, time, S, env, camera, ctl.target, ctl.dist); // --- weather agent ---
     renderer.render(scene, camera);
+    L.month = realMonth; // --- polish --- (see shownMonth above)
     labels.update(S, camera, ctl.dist, window.innerWidth, window.innerHeight);
     fpsT += dt; fpsN++; uiT += dt;
     // OzBot perf: if the last two seconds averaged slower than about 40 frames a second (twice in a row), step the
@@ -416,6 +441,8 @@ function main() {
       const avg = perfT / perfN, pr = renderer.getPixelRatio();
       perfSlow = avg > 0.025 ? perfSlow + 1 : 0;
       if (perfSlow >= 2 && pr > 1) { perfCap = Math.max(1, pr - 0.25); renderer.setPixelRatio(perfCap); resize(); perfSlow = 0; }
+      // --- polish --- still slow at 1 pixel per point with the detail textures showing: drop them for this session
+      else if (perfSlow >= 3 && pr <= 1 && !perfNoDetail && terrain.uniforms.uDetail.value > 0) { perfNoDetail = true; perfSlow = 0; }
       perfT = 0; perfN = 0;
     }
     if (fpsT > 0.5) {
@@ -441,6 +468,35 @@ function main() {
     set: (path, value) => { const ks = path.split("."); let o = S; while (ks.length > 1) o = o[ks.shift()]; o[ks[0]] = value; handlers[path.split(".")[0]]?.(ks[0]); },
     ready: true,
   };
+  // --- polish --- hooks for the hub's weather driver (hub/weather/) and quality menu
+  Object.assign(window.oz, {
+    // "low" | "medium" | "high": resolution, shadows and the detail textures together
+    setQuality(level) {
+      const base = RAW.defaults.quality, Q = S.quality;
+      const q = level === "low" ? { maxPixelRatio: 1, shadowMapSize: 1024, detailTextures: false } : level === "medium" ? { maxPixelRatio: 1.25, shadowMapSize: 2048, detailTextures: true } : { maxPixelRatio: base.maxPixelRatio, shadowMapSize: base.shadowMapSize, detailTextures: true };
+      Object.assign(Q, q); perfCap = Infinity; perfNoDetail = false; handlers.quality("shadowMapSize"); resize();
+      gui.controllersRecursive().forEach((c) => c.updateDisplay());
+      return { ...Q };
+    },
+    detail: terrain.detail,
+    detailReady: () => (S.quality.detailTextures !== false ? terrain.detail.load(renderer) : Promise.resolve(false)),
+    snapSeason: () => { shownMonth = S.lighting.month; terrain.uniforms.uSeasonMix.value = 1; },
+    viewCentre: () => ({ x: ctl.target.x, z: ctl.target.z, dist: ctl.dist }),
+    // megabytes of texture the map holds on the graphics card (every texture a material or uniform points at, plus the shadow map)
+    textureMB() {
+      const seen = new Set(); let bytes = 0;
+      const add = (t) => {
+        if (!t || !t.isTexture || seen.has(t.uuid)) return; seen.add(t.uuid);
+        const im = t.image || {}, w = im.width || im.videoWidth || 0, h = im.height || 0, d = im.depth || 1;
+        bytes += w * h * d * 4 * (t.generateMipmaps && t.minFilter !== THREE.LinearFilter && t.minFilter !== THREE.NearestFilter ? 4 / 3 : 1);
+      };
+      scene.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const k of Object.keys(m)) add(m[k]); for (const u of Object.values(m.uniforms || {})) add(u && u.value); } });
+      for (const u of Object.values(terrain.uniforms)) add(u.value); for (const u of Object.values(weather.uniforms)) add(u.value); for (const u of Object.values(ocean.uniforms || {})) add(u && u.value);
+      const sm = sky.sun.shadow.mapSize; bytes += sm.x * sm.y * 4;
+      return +(bytes / 1048576).toFixed(1);
+    },
+  });
+  // --- end polish ---
   // --- transport agent ---
   window.oz.cities = cities; // --- cities agent --- (perf probes)
   window.oz.transport = transport;

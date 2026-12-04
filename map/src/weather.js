@@ -21,6 +21,7 @@ const CW = 112, CH = 104;     // climate texture
 const SPACING = 92;           // km between coarse cloud clusters; two finer lattice levels (46, 23 km) grow in as you zoom in
 const MAXC = 6000, MAXR = 700;
 const TAU = Math.PI * 2;
+const PAT_KEYS = ["cloud", "clear", "storm", "dust", "haze", "wet", "dry", "frost", "snow"];   // --- polish ---
 
 // ---------- shared GLSL (terrain / ocean) ----------
 export const WEATHER_GLSL = /* glsl */`
@@ -29,6 +30,9 @@ export const WEATHER_GLSL = /* glsl */`
   uniform vec4 uWDom; uniform vec4 uWBnd; uniform vec4 uWCyc;
   uniform float uWOn, uWCover, uWShadow, uWCycRot, uWMist, uWDust, uWCamDist;
   uniform vec3 uWDustCol, uWMistCol;
+  // --- polish --- weather patterns from the hub (hub/weather/patterns.js): R heat haze, G rain-soaked ground, B frost, A snow
+  uniform sampler2D uWClim2; uniform float uWTime, uWHaze, uWSnowY, uWRain; uniform vec3 uWHazeCol;
+  vec4 wClim2(vec2 xz){ return texture2D(uWClim2, (xz - uWDom.xy) / uWDom.zw); }
   float wCov(float n, float c){ float t = 1.0 - c; return smoothstep(t, t + 0.15, n); }
   float wCyclone(vec2 xz){
     if (uWCyc.w <= 0.0) return 0.0;
@@ -94,6 +98,8 @@ export class Weather {
       uWCyc: { value: new THREE.Vector4(0, 0, 500, 0) }, uWCycRot: { value: 0 },
       uWOn: { value: 1 }, uWCover: { value: 1 }, uWShadow: { value: 0.5 }, uWMist: { value: 0 }, uWDust: { value: 0 }, uWCamDist: { value: 1000 },
       uWDustCol: { value: new THREE.Color(0.7, 0.45, 0.3) }, uWMistCol: { value: new THREE.Color(0.9, 0.92, 0.95) },
+      // --- polish ---
+      uWClim2: { value: this.clim2Tex }, uWRain: { value: 1 }, uWTime: { value: 0 }, uWHaze: { value: 1 }, uWSnowY: { value: 20 }, uWHazeCol: { value: new THREE.Color(1, 0.86, 0.66) },
     });
     this._hookTerrain(); this._hookOcean();
     this._buildClouds(); this._buildRain(); this._buildDevils(); this._buildSnow(); this._buildBirds();
@@ -154,6 +160,49 @@ export class Weather {
     const t = new THREE.DataTexture(this.clim, CW, CH, THREE.RGBAFormat);
     t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
     this.climTex = t;
+    // --- polish --- second climate texture, written only by the hub's weather patterns (see setPatterns)
+    this.clim2 = new Uint8Array(n * 4);
+    const t2 = new THREE.DataTexture(this.clim2, CW, CH, THREE.RGBAFormat);
+    t2.magFilter = t2.minFilter = THREE.LinearFilter; t2.wrapS = t2.wrapT = THREE.ClampToEdgeWrapping; t2.needsUpdate = true;
+    this.clim2Tex = t2;
+    this.pT = null; this.pC = null; this.patCyclone = undefined; this.patVersion = 0;
+  }
+
+  // --- polish --- Weather patterns from the hub (hub/weather/patterns.js). `p.cells` is a list of soft ellipses
+  // { lon, lat, rLon, rLat (degrees), cloud, clear, storm, dust, haze, wet, dry, frost, snow } (each 0..1): named regimes
+  // (monsoon, heatwave, drought ...) and the shocks the engine is running. They are laid over the built-in climate, so a
+  // drought clears the sky and raises dust, a flood piles up storm cloud, a heatwave shimmers. The fields ease in over a
+  // couple of seconds. `p.offshoreCyclone === false` hides the map's own cyclone at sea. Pass null to clear.
+  setPatterns(p) {
+    const n = CW * CH, cs = this.cs;
+    if (!p || !p.cells) { this.pT = null; this.patCyclone = undefined; this.patVersion++; return; }
+    const T = {}; for (const key of PAT_KEYS) T[key] = new Float32Array(n);
+    for (const c of p.cells) {
+      const irx = 1 / Math.max(0.2, c.rLon), irz = 1 / Math.max(0.2, c.rLat);
+      for (let k = 0; k < n; k++) {
+        const dx = (cs.lon[k] - c.lon) * irx; if (dx > 1.25 || dx < -1.25) continue;
+        const dz = (cs.lat[k] - c.lat) * irz; if (dz > 1.25 || dz < -1.25) continue;
+        const w = 1 - smooth(0.55, 1.25, Math.hypot(dx, dz)); if (w <= 0) continue;
+        for (const key of PAT_KEYS) { const v = (c[key] || 0) * w; if (v > T[key][k]) T[key][k] = v; }
+      }
+    }
+    const first = !this.pC;
+    this.pT = T; this.patCyclone = p.offshoreCyclone; this.patVersion++;
+    if (first) { this.pC = {}; for (const key of PAT_KEYS) this.pC[key] = new Float32Array(n); this._climT = -1; }   // first time: build at once; afterwards ease
+  }
+  // the pattern fields at a map position (target values, not eased): used by the terrain's seasonal paint
+  patAt(x, z, key) {
+    if (!this.pT) return 0;
+    const u = (x - this.dom.x0) / this.dom.w, v = (z - this.dom.z0) / this.dom.h;
+    const fx = Math.min(CW - 1, Math.max(0, u * CW - 0.5)), fy = Math.min(CH - 1, Math.max(0, v * CH - 0.5));
+    const i = Math.min(CW - 2, Math.floor(fx)), j = Math.min(CH - 2, Math.floor(fy)), ax = fx - i, ay = fy - j, A = this.pT[key], k = j * CW + i;
+    return (A[k] * (1 - ax) + A[k + 1] * ax) * (1 - ay) + (A[k + CW] * (1 - ax) + A[k + CW + 1] * ax) * ay;
+  }
+  // what the sky is doing over a map position right now (0..1 each), for the hub's sound bed and badge
+  sampleAt(x, z) {
+    const o = { cloud: this._sC(x, z, 0), storm: this._sC(x, z, 1), dust: this._sC(x, z, 2), fog: this._sC(x, z, 3), haze: 0, wet: 0, frost: 0, snow: 0 };
+    if (this.pC) { const C = this.clim; this.clim = this.clim2; o.haze = this._sC(x, z, 0); o.wet = this._sC(x, z, 1); o.frost = this._sC(x, z, 2); o.snow = this._sC(x, z, 3); this.clim = C; }
+    return o;
   }
   // valleys: how far each spot sits below its ~40 km neighbourhood, in wet hill country (morning mist pools there)
   _buildValley() {
@@ -196,6 +245,9 @@ export class Weather {
     for (let i = 0; i < 2; i++) { const p = (t * fsp + i * 0.5) % 1; fronts.push({ lon: 98 + p * 82, s: smooth(0, 0.12, p) * (1 - smooth(0.85, 1, p)) }); }
     const fr = W.fronts * (0.25 + 0.75 * winter);
     const cs = this.cs, C = this.clim;
+    // --- polish --- pattern fields ease toward their targets (about two seconds), or snap on the first full build
+    const PT = this.pT, PC = this.pC, C2 = this.clim2, ease = j1 - j0 >= CH ? 1 : 0.22;
+    const hot = smooth(8, 11.5, h) * (1 - smooth(18, 21, h)), frosty = Math.max(0.35, 1 - smooth(8.5, 11, h), smooth(19.5, 23, h));
     for (let k = j0 * CW; k < j1 * CW; k++) {
       const lon = cs.lon[k], lat = cs.lat[k], land = cs.land[k], rain = cs.rain[k];
       const desert = land * (1 - smooth(0.12, 0.42, rain));
@@ -227,13 +279,24 @@ export class Weather {
       // morning low cloud / sea fog on the coasts, more in the cool months
       const fogZone = Math.max(smooth(-26, -30, lat) * smooth(147, 150, lon), smooth(118, 116, lon) * smooth(-30, -33, lat), smooth(-40, -42, lat));
       const fog = 0.55 * W.seaFog * morn * cs.coast[k] * (0.3 + 0.7 * cool) * (0.25 + 0.75 * fogZone);
-      const dust = 0.32 * W.dust * desert * dustSeason * (0.45 + 0.55 * aft) * Math.min(1.5, 0.6 + 0.4 * (W.windSpeed ?? 1));
+      let dust = 0.32 * W.dust * desert * dustSeason * (0.45 + 0.55 * aft) * Math.min(1.5, 0.6 + 0.4 * (W.windSpeed ?? 1));
+      // --- polish --- the hub's weather patterns on top of the climate
+      if (PC) {
+        for (let q = 0; q < PAT_KEYS.length; q++) { const A = PC[PAT_KEYS[q]], tv = PT ? PT[PAT_KEYS[q]][k] : 0; A[k] += (tv - A[k]) * ease; }
+        c = c * (1 - 0.85 * PC.clear[k]) + PC.cloud[k] * 0.9;
+        st += PC.storm[k] * (0.5 + 0.5 * aft) * 1.25;
+        dust = Math.max(dust, PC.dust[k] * 0.62 * Math.max(0.4, W.dust) * (0.6 + 0.4 * aft));
+        C2[k * 4] = Math.round(Math.min(1, PC.haze[k] * hot) * 255);
+        C2[k * 4 + 1] = Math.round(Math.min(1, PC.wet[k]) * 255);
+        C2[k * 4 + 2] = Math.round(Math.min(1, PC.frost[k] * frosty * (W.frost ?? 1)) * 255);
+        C2[k * 4 + 3] = Math.round(Math.min(1, PC.snow[k]) * 255);
+      }
       C[k * 4] = Math.round(Math.min(1, Math.max(0, c)) * 255);
       C[k * 4 + 1] = Math.round(Math.min(1, st * W.storms) * 255);
       C[k * 4 + 2] = Math.round(Math.min(1, dust) * 255);
       C[k * 4 + 3] = Math.round(Math.min(1, fog) * 255);
     }
-    if (j1 >= CH) this.climTex.needsUpdate = true;
+    if (j1 >= CH) { this.climTex.needsUpdate = true; if (PC) this.clim2Tex.needsUpdate = true; }
   }
 
   // ---------- hooks into the terrain and ocean shaders ----------
@@ -249,6 +312,15 @@ export class Weather {
         .replace("#include <opaque_fragment>", `#include <opaque_fragment>
           if (uWOn > 0.5) {
             vec4 wcl = wClim(vWP.xz);
+            if (wcl.g > 0.06 && uWRain > 0.0) {   // --- polish --- rain falling under the storm cells: a streaky blue-grey veil on the ground
+              float rn = smoothstep(0.08, 0.6, wCloudD(vWP.xz)) * smoothstep(0.06, 0.35, wcl.g) * uWRain;
+              if (rn > 0.01) {
+                float rs = 0.6 + uWCamDist * 0.012;
+                vec2 rq = vec2(vWP.x - vWP.z, vWP.x + vWP.z);
+                float streak = texture2D(uWNoise, vec2(rq.x / (rs * 6.0), rq.y / (rs * 90.0) - uWTime * 0.25)).r;
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, uWMistCol * vec3(0.5, 0.58, 0.7), clamp(rn * (0.24 + 0.4 * streak), 0.0, 0.62));
+              }
+            }
             if (uWDust > 0.0 && wcl.b > 0.004) {
               float nd = texture2D(uWNoise, (vWP.xz - uWOff) / (uWTile * 2.0)).g;
               float dz = wCov(nd, wcl.b) * uWDust * (0.45 + 0.55 * smoothstep(150.0, 1200.0, uWCamDist));
@@ -257,6 +329,30 @@ export class Weather {
             if (wcl.a > 0.004) {      // morning sea fog / low cloud hugging the coast
               float nf = texture2D(uWNoise, (vWP.xz - uWOff * 0.5) / uWTile * 3.0 + 0.5).g;
               gl_FragColor.rgb = mix(gl_FragColor.rgb, uWMistCol, wCov(nf, wcl.a) * 0.5);
+            }
+            // --- polish --- weather patterns: soaked ground under flood rain, snow on high ground, frost, heat haze
+            vec4 wc2 = wClim2(vWP.xz);
+            if (wc2.g + wc2.a + wc2.b + wc2.r > 0.012) {
+              if (wc2.g > 0.01) {
+                float wn = texture2D(uWNoise, (vWP.xz - uWOff * 0.6) / (uWTile * 1.5)).r;
+                gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.79, 0.84), wc2.g * (0.45 + 0.55 * wn));
+              }
+              if (wc2.a > 0.01) {
+                float sn = texture2D(uWNoise, vWP.xz / 90.0).g;
+                float sw = wc2.a * smoothstep(uWSnowY * 0.78, uWSnowY * 1.22, vWP.y + (sn - 0.5) * uWSnowY * 0.3);
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, uWMistCol * 1.06, clamp(sw * 0.85, 0.0, 0.9));
+              }
+              if (wc2.b > 0.01) {
+                float fn = texture2D(uWNoise, vWP.xz / 60.0 + 0.21).r;
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, uWMistCol * vec3(0.93, 0.98, 1.05), wc2.b * (0.18 + 0.4 * fn));
+              }
+              if (wc2.r > 0.01 && uWHaze > 0.0) {
+                float nearH = 1.0 - smoothstep(250.0, 1200.0, uWCamDist);
+                float hn = texture2D(uWNoise, vWP.xz / (uWTile * 0.6) + vec2(uWTime * 0.02, 0.0)).g;
+                float rip = sin(vWP.z / (0.4 + uWCamDist * 0.004) + uWTime * 2.6 + hn * 12.0) * 0.5 + 0.5;
+                float hz = wc2.r * uWHaze * (0.5 + 0.5 * hn);
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, uWHazeCol, clamp(hz * (0.3 + 0.18 * rip * nearH), 0.0, 0.5));
+              }
             }
             if (uWMist > 0.0) {
               float v = texture2D(uWValley, (vWP.xz - uWBnd.xy) / uWBnd.zw).r;
@@ -338,10 +434,11 @@ export class Weather {
       uOpacity: { value: 0.9 }, uPart: { value: 0.5 }, uNear0: { value: 0 }, uNear1: { value: 1 }, uFlash: { value: 1 }, uRes: { value: new THREE.Vector2(1600, 900) },
       uDustCol: { value: new THREE.Color(0.8, 0.55, 0.38) }, uPartR: { value: new THREE.Vector2(0.1, 0.4) }, uAspect: { value: 1.7 },
       uGlowCol: { value: new THREE.Color() }, uGlow: { value: 0 }, uNightDim: { value: 1 },
+      uStormSize: { value: 0.25 },   // --- polish --- how much a storm cell swells (weather.stormSize)
     };
     // shared by clouds and rain: where a cluster is, and how much it shrinks near the camera / the screen centre
     const PLACE = /* glsl */`
-      uniform vec2 uWOff; uniform vec4 uWDom; uniform float uSize, uAlt, uTime, uNear0, uNear1, uPart, uAspect; uniform vec2 uWind, uPartR; uniform vec3 uCamPos;
+      uniform vec2 uWOff; uniform vec4 uWDom; uniform float uSize, uAlt, uTime, uNear0, uNear1, uPart, uAspect, uStormSize; uniform vec2 uWind, uPartR; uniform vec3 uCamPos;
       vec2 wPlace(vec4 a, float kind){ return kind > 0.5 ? a.xy : uWDom.xy + mod(a.xy - uWDom.xy + uWOff, uWDom.zw); }
       float wShrink(vec3 p){
         vec4 cc = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -358,7 +455,7 @@ export class Weather {
       void main(){
         float D = iA.w, storm = iB.x, low = iB.y, kind = iB.w, seed = iA.z;
         vec2 w = wPlace(iA, kind);
-        float R = uSize * iC * (0.45 + 0.7 * D) * (1.0 + 0.25 * storm);
+        float R = uSize * iC * (0.45 + 0.7 * D) * (1.0 + uStormSize * storm);
         vec3 c = aPuff.xyz; float pr = aPuff.w * 1.2 * (0.8 + 0.4 * fract(seed * 7.13 + aPuff.x * 3.1 + aPuff.z * 1.7));
         if (aRole > 0.5 && aRole < 1.5) { c.y *= 1.0 + 0.6 * storm; pr *= 1.0 + 0.25 * storm; }
         else if (aRole > 1.5 && aRole < 2.5) { c.y *= 1.0 + 1.5 * storm; }
@@ -402,6 +499,7 @@ export class Weather {
         float h = clamp((P.y - vBase) / (vR * (1.0 + 2.0 * storm)), 0.0, 1.0);
         vec3 alb = vec3(0.93, 0.93, 0.95) * (0.96 + 0.08 * fract(vSeed * 17.3 + vCW.y * 0.37));
         alb = mix(alb, vec3(0.6, 0.64, 0.74), storm * (1.0 - smoothstep(0.0, 0.3, h)) * 0.85);
+        alb = mix(alb, vec3(0.55, 0.59, 0.71), min(1.0, storm * 1.2) * 0.62 * (1.0 - 0.55 * smoothstep(0.55, 1.0, h)));   // --- polish --- storm cells are bruised grey below their white tops
         if (kind > 1.5) alb = vec3(0.56, 0.52, 0.5);
         float ndl = dot(n, uSunDir);
         float diff = smoothstep(-0.35, 1.0, ndl);
@@ -453,7 +551,7 @@ export class Weather {
         void main(){
           float D = rA.w, storm = rB.x;
           vec2 w = wPlace(rA, rB.w);
-          float R = uSize * rB.y * (0.45 + 0.7 * D) * (1.0 + 0.25 * storm) * 0.5 * wShrink(vec3(w.x, uAlt * 0.6, w.y));
+          float R = uSize * rB.y * (0.45 + 0.7 * D) * (1.0 + uStormSize * storm) * 0.5 * wShrink(vec3(w.x, uAlt * 0.6, w.y));
           vec3 p = position; p.xz *= R; p.y *= uAlt * 1.02;
           vec2 wd = normalize(uWind + 1e-5);
           p.xz -= wd * (1.0 - position.y) * uAlt * 0.3;      // rain trails behind the cloud
@@ -653,6 +751,7 @@ export class Weather {
     cu.uRes.value.copy(rs); cu.uAspect.value = rs.x / Math.max(1, rs.y);
     cu.uGlow.value = se.golden || 0; cu.uGlowCol.value.copy(sky.domeU.uGlowCol.value);
     cu.uNightDim.value = smooth(0, 0.5, env.day ?? 1);
+    cu.uStormSize.value = W.stormSize ?? 0.25;   // --- polish ---
     const dustCol = this._dc || (this._dc = new THREE.Color());
     dustCol.set(S.palette.desert || "#c8643a").lerp(new THREE.Color(0.85, 0.65, 0.45), 0.4);
     cu.uDustCol.value.copy(dustCol);
@@ -669,6 +768,10 @@ export class Weather {
     U.uWDustCol.value.copy(dustCol).multiply(this._lit);
     U.uWMist.value = (W.valleyMist ?? 0) * ssn.morn * (0.6 + 0.4 * ssn.winter);
     U.uWMistCol.value.setRGB(0.95, 0.96, 0.98).multiply(this._lit).multiplyScalar(1.15);
+    // --- polish ---
+    U.uWTime.value = this.time; U.uWHaze.value = W.heatHaze ?? 1; U.uWRain.value = W.rainShafts ?? 1;
+    U.uWHazeCol.value.setRGB(1.0, 0.88, 0.7).multiply(this._lit).multiplyScalar(1.2);
+    U.uWSnowY.value = (S.terrain.landLift ?? 0.35) + (S.terrain.elevationExaggeration ?? 20) * 1.0;
     // cyclone (wet season, offshore QLD / WA)
     this._cyclone(S, ssn);
     // clusters
@@ -690,7 +793,7 @@ export class Weather {
 
   _cyclone(S, ssn) {
     const W = S.weather, U = this.uniforms;
-    const active = W.cyclone && ssn.wet > 0.35;
+    const active = W.cyclone && ssn.wet > 0.35 && this.patCyclone !== false;   // --- polish --- the hub can hide it
     if (!active) { U.uWCyc.value.w = 0; this.cyc = null; return; }
     const period = 160 / Math.max(0.2, W.windSpeed ?? 1);
     const k = Math.floor(this.time / period + 0.3), p = (this.time / period + 0.3) % 1;
@@ -849,6 +952,10 @@ export class Weather {
       const G = this.terrain.G; let hi = 0;
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const k = this.terrain.indexAt(target.x + dx * dist * 0.3, target.z + dz * dist * 0.3); if (k >= 0) hi = Math.max(hi, G.elev[k]); }
       act = winter * smooth(950, 1400, hi) * (1 - smooth(380, 700, dist)) * W.snowfall;
+    }
+    if ((W.snowfall ?? 0) > 0 && this.pT && dist < 700) {   // --- polish --- a snow event from the hub's patterns, wherever it is
+      const ps = this.patAt(target.x, target.z, "snow");
+      if (ps > 0.05) { const k = this.terrain.indexAt(target.x, target.z), e = k >= 0 ? this.terrain.G.elev[k] : 0; act = Math.max(act * (0.5 + 0.5 * Math.min(1, ps * 1.3)), ps * smooth(700, 1200, e) * (1 - smooth(380, 700, dist)) * W.snowfall); }
     }
     this.snow.visible = act > 0.01;
     if (!this.snow.visible) return;
