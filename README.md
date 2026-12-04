@@ -9,7 +9,9 @@ The other four businesses are on the map but not yet playable.
 
 ## Play it
 
-Double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no server and no install.
+**Online:** https://woeman.github.io/ozbot/ (the hub with the farm, Mountainside and the NT station, rebuilt on every push to main by `.github/workflows/pages.yml` and `tools/build-site.sh`).
+
+Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no server and no install.
 
 - Choose a seat: Reserve Bank Governor, Treasurer, both, or Observe (both on autopilot).
 - **Play** runs one month at a time (Space pauses). The clock stops when your seat owes a decision:
