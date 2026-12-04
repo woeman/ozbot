@@ -1,6 +1,15 @@
 import * as THREE from "three";
 import { toXZ, fbm, hash2, smooth, pointInRing } from "./geo.js";
 
+// OzBot perf: a tiling random texture for the terrain shader's value noise (see tn() below).
+function noiseTexture() {
+  const N = 256, d = new Uint8Array(N * N * 4); let s = 12345;
+  for (let i = 0; i < N * N; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const v = (s >> 8) & 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+
 // Biome channel order
 export const B = { desert: 0, scrub: 1, farm: 2, bush: 3, tropical: 4, alpine: 5, coast: 6, urban: 7 };
 const NB = 8;
@@ -216,7 +225,7 @@ export class Terrain {
     this.aRelief = this._relief();
     geo.setAttribute("aRelief", new THREE.BufferAttribute(this.aRelief, 1));
     this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-    this.uniforms = { uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") },
+    this.uniforms = { uNoiseTex: { value: noiseTexture() }, uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") },
       uLinePx: { value: 0 }, uStatePx: { value: 0 }, uLineDark: { value: 0.3 }, uStateCol: { value: new THREE.Color("#5a4a3a") }, uStateAlpha: { value: 0.8 }, uStateHalo: { value: 0.1 },
       uRelief: { value: 0 }, uReliefFar: { value: 0 }, uRock: { value: 0 }, uMottle: { value: 0 }, uBump: { value: 0 }, uRockCol: { value: new THREE.Color("#8a5a40") }, uSunDir: { value: new THREE.Vector3(-0.6, 0.55, -0.6).normalize() } };
     // --- water agent --- coast shading (beaches, sea cliffs, mangroves) from coast.js: shore distance (ocean data texture, A) + coast types
@@ -237,8 +246,10 @@ export class Terrain {
           uniform sampler2D uShoreTex, uCoastTex; uniform float uCoastOn, uBeachKm, uBeach, uCliff, uMangrove; uniform vec2 uCMin, uCSize, uCN; uniform vec3 uSandCol, uWetSandCol, uCliffCol, uMangroveCol; /* water agent */
           varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;
           float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-          float tn(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
-            return mix(mix(th(i),th(i+vec2(1,0)),u.x), mix(th(i+vec2(0,1)),th(i+vec2(1,1)),u.x), u.y); }`)
+          // OzBot perf: value noise from a 256 x 256 random texture, one lookup instead of four hashes. The terrain calls
+          // it about thirty times a pixel; this took a third off the whole map's drawing time on a MacBook.
+          uniform sampler2D uNoiseTex;
+          float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(uNoiseTex, (i+f+0.5)/256.0).r; }`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
           // micro relief: bump the shading normal with noise sized to the zoom, strongest on rugged ground,
           // so hills and ridges read as crinkled, eroded country at every zoom

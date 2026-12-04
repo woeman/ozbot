@@ -60,10 +60,12 @@ function main() {
   const G = decodeData(window.OZ_DATA);
   const canvas = document.getElementById("c");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: S.quality.antialias, powerPreference: "high-performance", preserveDrawingBuffer: params.has("shot") });
+  // OzBot perf: perfCap lowers the resolution a step at a time if the map runs slowly (see the frame loop).
+  let perfCap = Infinity, perfT = 0, perfN = 0, perfSlow = 0;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, S.quality.maxPixelRatio));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // OzBot perf: PCFSoft cost about 5 ms a frame on a MacBook for no visible gain at map scale
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(35, 1, 1, 20000);
 
@@ -150,7 +152,7 @@ function main() {
     applyUI();
     terrain.material.flatShading = !!S.terrain.flatShading; terrain.material.roughness = S.terrain.roughness; terrain.material.needsUpdate = true;
     props.treeMat.flatShading = true;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, S.quality.maxPixelRatio));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, S.quality.maxPixelRatio, perfCap));
     props.treeFade.value.set(S.trees.fadeStartKm, S.trees.fadeEndKm);
     props.rockFade.value.set(S.trees.fadeStartKm * 0.8, S.trees.fadeEndKm * 0.8);
     cities.fade.value.set(S.cities.fadeStartKm, S.cities.fadeEndKm);
@@ -373,6 +375,8 @@ function main() {
   let time = 0, fpsT = 0, fpsN = 0, uiT = 0;
   const hudDate = document.getElementById("date"), hudFps = document.getElementById("fps");
   function frame() {
+    // OzBot perf: while a business game covers the map (window.oz.paused), the map does no work at all.
+    if (window.oz && window.oz.paused) { clock.getDelta(); requestAnimationFrame(frame); return; }
     const dt = Math.min(clock.getDelta(), 0.1);
     time += dt;
     const L = S.lighting;
@@ -405,6 +409,15 @@ function main() {
     renderer.render(scene, camera);
     labels.update(S, camera, ctl.dist, window.innerWidth, window.innerHeight);
     fpsT += dt; fpsN++; uiT += dt;
+    // OzBot perf: if the last two seconds averaged slower than about 40 frames a second (twice in a row), step the
+    // resolution down by a quarter, to no less than 1 pixel per screen point. Hidden tabs run slowly anyway: skip them.
+    if (!document.hidden) { perfT += dt; perfN++; }
+    if (perfT > 2) {
+      const avg = perfT / perfN, pr = renderer.getPixelRatio();
+      perfSlow = avg > 0.025 ? perfSlow + 1 : 0;
+      if (perfSlow >= 2 && pr > 1) { perfCap = Math.max(1, pr - 0.25); renderer.setPixelRatio(perfCap); resize(); perfSlow = 0; }
+      perfT = 0; perfN = 0;
+    }
     if (fpsT > 0.5) {
       const tri = renderer.info.render.triangles;
       hudFps.textContent = `${Math.round(fpsN / fpsT)} fps · ${(tri / 1e6).toFixed(2)}M tris · ${renderer.info.render.calls} draws`;

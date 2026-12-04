@@ -25,8 +25,10 @@ Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no
   A manager runs it while you are away. Finishing a month on the farm moves the whole country on a month.
 - **Events** sets off a drought, a cyclone, a Chinese property slump and so on, for testing.
 - The game saves itself in the browser every quarter. The menu saves to and loads from a file.
-- No right-click is needed. Drag moves the map, scroll or pinch zooms, Shift-drag
-  turns it, and the buttons at the bottom left do the same.
+- No right-click is needed. Drag moves the map, scroll or pinch zooms (two fingers on a trackpad slide it), Shift-drag
+  turns and tilts it, W A S D move, the left and right arrows turn, up and down tilt, and the buttons at the bottom left
+  do the same. The farm, the station and Mountainside use exactly the same controls (`hub/nav/oz-nav.js`, copied into
+  each game by `tools/sync-nav.sh`).
 
 ## How it is put together
 
