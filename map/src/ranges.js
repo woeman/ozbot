@@ -70,6 +70,8 @@ export const RANGES = {
   "weather.rainShafts": [0, 2, 0.05], "weather.fronts": [0, 2, 0.05], "weather.cycloneSize": [0.3, 2, 0.05], "weather.seaFog": [0, 2, 0.05],
   "weather.valleyMist": [0, 2, 0.05], "weather.dust": [0, 2, 0.05], "weather.dustDevils": [0, 20, 1], "weather.snowfall": [0, 2, 0.05],
   "weather.birds": [0, 3, 0.05], "weather.smokePlumes": [0, 6, 1],
+  // --- polish ---
+  "weather.stormSize": [0, 1.2, 0.01], "weather.heatHaze": [0, 2, 0.01], "weather.frost": [0, 2, 0.01], "lighting.seasonTint": [0, 2, 0.01], "terrain.detailTextures": [0, 1.5, 0.01],
   // --- end weather agent ---
   // --- crops agent ---
   "crops.density": [0, 1.5, 0.01], "crops.scale": [0.6, 2, 0.05], "crops.grainBlocks": [0, 30000, 100], "crops.grainBlockScale": [0.6, 1.1, 0.01],
