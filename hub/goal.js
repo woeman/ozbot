@@ -5,9 +5,12 @@
 //   a "good month"  = inflation inside the Reserve Bank's 2 to 3% band, unemployment at 5.0% or lower, and
 //                     Commonwealth debt at or under 45% of GDP, all as the top bar shows them (one decimal).
 //   the campaign    = January 2027 to the election in May 2030 (40 months). Deliver 12 good months to be returned;
-//                     20 is a landslide. The autopilot manages 12 in roughly a third of runs (median 10), because
-//                     inflation starts near 4% and it tends to wring it out at the cost of jobs. Debt starts at 35%
-//                     and only threatens 45% if you spend hard, so it is a guard rail, not the main fight.
+//                     20 is a landslide. Measured over 16 seeded runs with random events on: the nine autopilot
+//                     pairings reach 12 in 4 to 9 runs of 16 (best is a dovish Board with a cautious Treasurer,
+//                     median 16; the default pairing's median is 11). So it is about an even bet for sensible play,
+//                     and a few unlucky worlds (a pandemic, a financial crisis) are close to unwinnable.
+//                     Inflation starts near 4% and the easy way to wring it out costs jobs: that is the puzzle.
+//                     Debt starts at 35% and only threatens 45% if you spend hard, so it is a guard rail.
 //   the sandbox     = no finish line: keep a run of good months going, and beat your longest run.
 export const GOAL = { band: [2, 3], maxUnemployment: 5, maxDebt: 45, need: 12, landslide: 20, start: "2027-01", election: "2030-05", run: 12 };
 

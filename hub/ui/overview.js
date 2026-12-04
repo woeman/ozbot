@@ -185,7 +185,7 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     if (open || !game()) return;
     open = true; root.hidden = false; render();
     if (oz) oz.paused = true;                        // the map does no work while it is covered
-    root.querySelector("#overviewClose").focus({ preventScroll: true });
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // Space keeps meaning "click under the pointer"
   }
   function close(then) {
     if (!open) { if (then) then(); return; }
