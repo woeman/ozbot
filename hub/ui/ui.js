@@ -50,6 +50,8 @@ export function startHub(oz) {
   const goalBar = createGoalBar(el.goal, { game: () => st.game, observing: () => !!st.observe });
   // State of the Nation (hub/ui/overview.js). Each "go" runs after the overview has closed.
   const flyTo = (id) => { const it = oz.markers.items.find((i) => i.site.id === id); if (it) oz.selectSite(it.site); else openSide({ type: "site", id }); };
+  // fly the map to a weather region ({ lon, lat, rLon, rLat } from window.ozWeatherSummary), framed to its size
+  const flyRegion = (r) => { if (r && Number.isFinite(r.lon) && Number.isFinite(r.lat)) sx.lookAt(r.lon, r.lat, Math.round(Math.max(650, Math.min(2400, Math.max(r.rLon || 3, r.rLat || 3) * 380)))); };
   const overview = createOverview(el.overview, {
     game: () => st.game, oz, observing: () => !!st.observe, frameOpen: () => anyFrame(),
     go: {
@@ -57,6 +59,7 @@ export function startHub(oz) {
       play: (id) => { flyTo(id); (id === "kurrajong" ? farm : id === "station" ? station : mountain).open(); },
       event: (e) => { sx.lookAt(e.lon, e.lat, 1500); openSide({ type: "event", key: e.key }); },
       drawer: (seat) => openDrawer(seat), chart: (key) => openSide({ type: "chart", key }), news: () => openSide({ type: "news" }),
+      region: (r) => flyRegion(r),
     },
   });
   // The radio ducks under anything that needs thought: a response card, election night, a rates or Budget decision.
@@ -159,13 +162,39 @@ export function startHub(oz) {
     menu: h("button", { id: "menuBtn", "aria-expanded": "false", onclick: () => { st.menu = !st.menu; renderMenu(); } }, "Menu"),
     overview: h("button", { id: "overviewBtn", title: "State of the Nation: the whole country at a glance (O)", onclick: () => overview.toggle() }, h("span", null, "Overview"), h("small", null, "State of the Nation")),
   };
-  put(clear(el.top), h("div", { id: "brand" }, top.date, top.sub), top.inds, h("div", { id: "tools" }, top.overview, radio.host, top.menu));
+  // season + weather chip with the date (it takes the old "Summer · financial year" line's place, so the bar is no
+  // wider): the season, and the most newsworthy weather in the country right now.
+  // Hover (or focus) lists the top three regions; a click flies the map to the first, or to the one you pick.
+  top.wx = h("div", { id: "wx" });
+  let wxKey = "";
+  function renderWx() {
+    if (!st.game) return;
+    const s = snap(), season = OzUI.season(+s.date.slice(5));
+    let w = null; try { w = typeof window.ozWeatherSummary === "function" ? window.ozWeatherSummary() : null; } catch (e) { w = null; }
+    const regs = w && Array.isArray(w.regions) ? w.regions.filter((r) => r && r.name).slice(0, 3) : [], lead = regs[0];
+    const key = season.key + s.financialYear + "|" + (w ? w.headline : "") + "|" + regs.map((r) => r.id + r.regime).join(",");
+    if (key === wxKey) return; wxKey = key;
+    const label = lead ? `${season.name}. ${lead.label} ${lead.name ? "· " + lead.name : ""}. ${regs.length > 1 ? "Also: " + regs.slice(1).map((r) => `${r.label}, ${r.name}`).join("; ") + "." : ""}` : season.name;
+    put(clear(top.wx),
+      h("button", { id: "wxChip", "aria-label": label + (lead ? " Click to fly there." : ""), onclick: (e) => { e.currentTarget.blur(); if (lead) flyRegion(lead); else overview.open(); } },
+        h("span", { class: "si", "aria-hidden": "true" }, season.icon), h("span", { class: "sn", text: season.name }),
+        lead ? [h("i", { class: "sep", "aria-hidden": "true" }), h("span", { class: "wi", "aria-hidden": "true" }, lead.icon), h("span", { class: "wl", text: lead.label })] : null),
+      regs.length ? h("div", { id: "wxTip", role: "tooltip" },
+        h("div", { class: "k", text: `${season.name} · ${s.financialYear} financial year` }),
+        w.headline ? h("p", { text: w.headline }) : null,
+        regs.map((r) => h("button", { title: (r.note ? r.note + ". " : "") + "Click to fly there.", onclick: (e) => { e.currentTarget.blur(); flyRegion(r); } },
+          h("span", { class: "wi", "aria-hidden": "true" }, r.icon), h("span", { class: "rn", text: r.name }), h("span", { class: "rl", text: r.label }))),
+        h("div", { class: "hint", text: "Click a region to fly there. Overview has the full list." })) : null);
+  }
+  window.addEventListener("oz:weather", () => { try { renderWx(); } catch (e) { /* the chip is cosmetic */ } });
+  put(clear(el.top), h("div", { id: "brand" }, top.date, top.sub, top.wx), top.inds, h("div", { id: "tools" }, top.overview, radio.host, top.menu));
   function renderTop() {
     const s = snap();
     const season = OzUI.season(+s.date.slice(5));
     const lamps = Object.fromEntries(scorecard(s).map((x) => [x.key, x.status]));
     top.date.textContent = st.game.dateLabel;
-    top.sub.textContent = `${season.icon} ${season.name} · ${s.financialYear} financial year`;
+    top.sub.textContent = `${season.icon} ${season.name} · ${s.financialYear} financial year`;   // shown only until the chip has something to say
+    renderWx(); el.top.classList.toggle("has-wx", !!top.wx.firstChild);
     top.menu.setAttribute("aria-expanded", st.menu ? "true" : "false");
     put(clear(top.inds), INDICATORS.map((I) => {
       const v = I.get(s), d = I.noDelta ? 0 : st.game.delta(I.key) * (I.scale || 1), dp = I.d ?? 1;

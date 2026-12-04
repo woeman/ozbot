@@ -11,7 +11,7 @@
 //  - A chunked instancer that adds those per-instance attributes and culls chunks by distance.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { camUniform } from "./fade.js";
+import { camUniform, PAT_GLSL, patUniforms } from "./fade.js";
 
 export const monthUniform = { value: 3 };
 
@@ -81,11 +81,12 @@ vec3 _k(int t, int m) {
   if (m == 4 || m == 10) return vec3(0.58, 0.57, 0.39);
   return vec3(0.62, 0.55, 0.39);
 }
-vec3 cropCol(float t, float month) {
+vec3 cropCol(float t, float month, vec2 pat) {
   float mm = mod(month - 1.0, 12.0);
   int a = int(floor(mm)), b = int(mod(floor(mm) + 1.0, 12.0));
   int ti = int(t + 0.5);
   vec3 c = mix(_k(ti, a), _k(ti, b), smoothstep(0.55, 1.0, fract(mm)));
+  if (pat.x + pat.y > 0.02) c = wPatTint(c, pat, ti == 4 ? 0.5 : 1.0);   // polish: drought browns, rain greens (irrigated holds on)
   return pow(c, vec3(2.2));   // the calendar is written in sRGB; vertex colours are linear
 }`;
 
@@ -117,9 +118,9 @@ export function seasonMaterial(fade, grow, key, { polygonOffset = 0, roughness =
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, flatShading: true });
   if (polygonOffset) { mat.polygonOffset = true; mat.polygonOffsetFactor = -polygonOffset; mat.polygonOffsetUnits = -polygonOffset * 2; }
   mat.onBeforeCompile = (sh) => {
-    uniforms(sh);
+    uniforms(sh); patUniforms(sh);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\n" + COMMON + CROP_GLSL)
+      .replace("#include <common>", "#include <common>\n" + COMMON + PAT_GLSL + CROP_GLSL)
       .replace("#include <color_vertex>", `
         float _bl; float _fs = floraScale(_bl);
         vColor = color;
@@ -127,7 +128,7 @@ export function seasonMaterial(fade, grow, key, { polygonOffset = 0, roughness =
         else if (aSlot > -0.5) {
           float pk = aSlot < 1.5 ? aSeason.x : aSeason.y;
           float ct = mod(aSlot, 2.0) < 0.5 ? mod(pk, 8.0) : floor(pk / 8.0);
-          vColor *= cropCol(ct, uMonth) * instanceColor;
+          vColor *= cropCol(ct, uMonth, wPat((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz)) * instanceColor;
         }
         else if (aSlot > -1.5) {}
         else vColor *= instanceColor;`)

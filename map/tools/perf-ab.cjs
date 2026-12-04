@@ -12,15 +12,17 @@ const VIEWS = [
   const oldRoot = path.resolve(process.argv[2]), N = +(process.argv[3] || 6), ROUNDS = +(process.argv[4] || 2);
   const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const open = async (root, q) => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const [vw, vh] = (process.env.SIZE || "1440x900").split("x").map(Number);   // SIZE=960x600 for a quicker run on a busy machine
+    const page = await browser.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: 1 });
     page.setDefaultTimeout(900000); page.on("pageerror", (e) => console.error("pageerror", e.message));
     await page.goto("file://" + path.join(root, "index.html") + "?new&seed=7&quiet" + q, { waitUntil: "commit" });
     await page.waitForFunction(() => window.oz && window.oz.ready, null, { timeout: 900000 });
     await page.evaluate(() => { window.oz.paused = true; });
     return page;
   };
-  const A = await open(oldRoot, ""), B = await open(path.resolve(__dirname, "..", ".."), "&detail=1");
-  await B.evaluate(async () => { window.oz.paused = false; await window.oz.detailReady(); window.oz.paused = true; });
+  const OLDQ = process.env.OLDQ || "";   // OLDQ="&detail=1": the old build is a round-1 polish build, time it with ITS detail textures on
+  const A = await open(oldRoot, OLDQ), B = await open(path.resolve(__dirname, "..", ".."), "&detail=1");
+  for (const pg of OLDQ ? [A, B] : [B]) await pg.evaluate(async () => { window.oz.paused = false; await window.oz.detailReady(); window.oz.paused = true; });
   const time = (page, [lon, lat, dist], N, detail) => page.evaluate(async ([lon, lat, dist, N, detail]) => {
     const oz = window.oz, raf = () => new Promise((r) => requestAnimationFrame(r));
     oz.paused = false; oz.S.lighting.autoTime = false; if (detail !== null) oz.S.quality.detailTextures = detail;
@@ -32,9 +34,10 @@ const VIEWS = [
     return r;
   }, [lon, lat, dist, N, detail]);
   for (const [name, ...v] of VIEWS) {
+    if (process.env.CLOSE && v[2] > 400) continue;   // CLOSE=1: only the views where the detail textures show
     const acc = { old: [], off: [], on: [] }; let last = {};
     for (let r = 0; r < ROUNDS; r++) {
-      const a = await time(A, v, N, null), b = await time(B, v, N, false), c = await time(B, v, N, true);
+      const a = await time(A, v, N, OLDQ ? true : null), b = await time(B, v, N, false), c = await time(B, v, N, true);
       acc.old.push(a.ms); acc.off.push(b.ms); acc.on.push(c.ms); last = { a, b, c };
     }
     const med = (x) => x.slice().sort((p, q) => p - q)[Math.floor((x.length - 1) / 2)];

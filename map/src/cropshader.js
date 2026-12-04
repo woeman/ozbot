@@ -8,7 +8,7 @@
 //  - kitMaterial: instanced buildings and machines with optional parts (bit flags), parts shown only inside / outside
 //    a per-instance month window, rising steam puffs and machines that drive across their paddock with the harvest.
 import * as THREE from "three";
-import { camUniform, nightUniform } from "./fade.js";
+import { camUniform, nightUniform, PAT_GLSL, patUniforms } from "./fade.js";
 import { monthUniform } from "./season.js";
 
 export const cropTime = { value: 0 };
@@ -43,6 +43,7 @@ const VERT_HEAD = `
 attribute vec2 aUV; attribute vec4 aA; attribute vec4 aB;
 varying vec2 vUV; varying vec4 vA; varying vec4 vB; varying vec3 vWp; varying float vGrow;
 ` + GLSL_COMMON;
+const VERT_PAT = "varying vec2 vPat;\n" + PAT_GLSL;   // --- polish --- drought / flood tint, sampled per vertex
 
 const VERT_BEGIN = `
   vec3 transformed = vec3(position);
@@ -349,11 +350,22 @@ export function fieldMaterial() {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uMonth = monthUniform; sh.uniforms.uTime = cropTime; sh.uniforms.uCP = cropParams; sh.uniforms.uNight = nightUniform;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\n" + VERT_HEAD)
-      .replace("#include <begin_vertex>", VERT_BEGIN);
+      .replace("#include <common>", "#include <common>\n" + VERT_HEAD + VERT_PAT)
+      .replace("#include <begin_vertex>", VERT_BEGIN + "\n  vPat = wPat(position.xz);");
+    patUniforms(sh);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\n" + FRAG_HEAD)
-      .replace("#include <color_fragment>", "#include <color_fragment>\n vec3 _cc = cropColour(); diffuseColor.rgb = pow(_cc, vec3(2.2));")
+      .replace("#include <common>", "#include <common>\n" + FRAG_HEAD + "varying vec2 vPat;\n" + PAT_GLSL)
+      // --- polish --- the weather patterns reach the paddocks: browner in drought, lusher after rain. Not water, dams,
+      // tramlines, channels or glasshouses; irrigated crops (cotton, rice, orchards, pivots, dairy, vegetables) hold on longer.
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        vec3 _cc = cropColour();
+        if (vPat.x + vPat.y > 0.02) {
+          float _ty = floor(mod(vA.x + 0.5, 32.0)), _sub = floor((vA.x + 0.5) / 32.0);
+          float _veg = step(_ty, 8.5) * (1.0 - step(0.3, cropWet)) * (1.0 - step(7.5, _ty) * step(0.5, _sub));
+          float _exp = (_ty < 0.5 || (_ty > 6.5 && _ty < 7.5) || (_ty > 1.5 && _ty < 2.5)) ? 1.0 : 0.5;
+          _cc = mix(_cc, wPatTint(_cc, vPat, _exp), _veg);
+        }
+        diffuseColor.rgb = pow(_cc, vec3(2.2));`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.16, cropWet * min(1.0, uCP.y));")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         {

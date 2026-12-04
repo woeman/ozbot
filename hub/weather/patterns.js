@@ -281,7 +281,7 @@ function headline(p) {
 export function summarise(p) {
   return {
     month: p.month, season: p.season, headline: p.headline, enso: p.ensoLabel, tropics: p.tropics,
-    regions: p.regions.map((r) => ({ id: r.id, name: r.name, regime: r.regime, label: r.label, icon: r.icon, note: r.note })),
+    regions: p.regions.map((r) => { const R = REGIONS.find((x) => x.id === r.id); return { id: r.id, name: r.name, regime: r.regime, label: r.label, icon: r.icon, note: r.note, ...(R ? { lon: R.lon, lat: R.lat, rLon: R.rLon, rLat: R.rLat } : {}) }; }),
   };
 }
 

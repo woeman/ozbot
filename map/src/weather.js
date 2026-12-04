@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { toLonLat, toXZ, hash2, mulberry, smooth } from "./geo.js";
+import { patUniform } from "./fade.js";   // --- polish ---
 
 // Weather and atmosphere (weather agent).
 //
@@ -165,6 +166,11 @@ export class Weather {
     const t2 = new THREE.DataTexture(this.clim2, CW, CH, THREE.RGBAFormat);
     t2.magFilter = t2.minFilter = THREE.LinearFilter; t2.wrapS = t2.wrapT = THREE.ClampToEdgeWrapping; t2.needsUpdate = true;
     this.clim2Tex = t2;
+    // third one, for crops and farm tiles (fade.js patUniform): R drought, G rain-soaked ground
+    this.clim3 = new Uint8Array(n * 4);
+    const t3 = new THREE.DataTexture(this.clim3, CW, CH, THREE.RGBAFormat);
+    t3.magFilter = t3.minFilter = THREE.LinearFilter; t3.wrapS = t3.wrapT = THREE.ClampToEdgeWrapping; t3.needsUpdate = true;
+    this.clim3Tex = t3; patUniform.tex.value = t3; patUniform.dom.value.set(this.dom.x0, this.dom.z0, this.dom.w, this.dom.h);
     this.pT = null; this.pC = null; this.patCyclone = undefined; this.patVersion = 0;
   }
 
@@ -246,7 +252,7 @@ export class Weather {
     const fr = W.fronts * (0.25 + 0.75 * winter);
     const cs = this.cs, C = this.clim;
     // --- polish --- pattern fields ease toward their targets (about two seconds), or snap on the first full build
-    const PT = this.pT, PC = this.pC, C2 = this.clim2, ease = j1 - j0 >= CH ? 1 : 0.22;
+    const PT = this.pT, PC = this.pC, C2 = this.clim2, C3 = this.clim3, ease = j1 - j0 >= CH ? 1 : 0.22;
     const hot = smooth(8, 11.5, h) * (1 - smooth(18, 21, h)), frosty = Math.max(0.35, 1 - smooth(8.5, 11, h), smooth(19.5, 23, h));
     for (let k = j0 * CW; k < j1 * CW; k++) {
       const lon = cs.lon[k], lat = cs.lat[k], land = cs.land[k], rain = cs.rain[k];
@@ -290,13 +296,14 @@ export class Weather {
         C2[k * 4 + 1] = Math.round(Math.min(1, PC.wet[k]) * 255);
         C2[k * 4 + 2] = Math.round(Math.min(1, PC.frost[k] * frosty * (W.frost ?? 1)) * 255);
         C2[k * 4 + 3] = Math.round(Math.min(1, PC.snow[k]) * 255);
+        C3[k * 4] = Math.round(Math.min(1, PC.dry[k]) * 255); C3[k * 4 + 1] = C2[k * 4 + 1];
       }
       C[k * 4] = Math.round(Math.min(1, Math.max(0, c)) * 255);
       C[k * 4 + 1] = Math.round(Math.min(1, st * W.storms) * 255);
       C[k * 4 + 2] = Math.round(Math.min(1, dust) * 255);
       C[k * 4 + 3] = Math.round(Math.min(1, fog) * 255);
     }
-    if (j1 >= CH) { this.climTex.needsUpdate = true; if (PC) this.clim2Tex.needsUpdate = true; }
+    if (j1 >= CH) { this.climTex.needsUpdate = true; if (PC) { this.clim2Tex.needsUpdate = true; this.clim3Tex.needsUpdate = true; } }
   }
 
   // ---------- hooks into the terrain and ocean shaders ----------
@@ -445,6 +452,13 @@ export class Weather {
         vec2 sp = cc.xy / max(cc.w, 1e-3) * 0.5; sp.x *= uAspect;
         float part = cc.w > 0.0 ? mix(1.0, smoothstep(uPartR.x, uPartR.y, length(sp)), uPart) : 0.0;
         return part * smoothstep(uNear0, uNear1, distance(p, uCamPos));
+      }
+      // --- polish --- the same two factors apart: x = parting at the centre of the screen, y = thinning near the camera
+      vec2 wShrink2(vec3 p){
+        vec4 cc = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        vec2 sp = cc.xy / max(cc.w, 1e-3) * 0.5; sp.x *= uAspect;
+        float part = cc.w > 0.0 ? mix(1.0, smoothstep(uPartR.x, uPartR.y, length(sp)), uPart) : 0.0;
+        return vec2(part, smoothstep(uNear0, uNear1, distance(p, uCamPos)));
       }`;
     this.PLACE = PLACE;
     const vs = /* glsl */`
@@ -468,8 +482,13 @@ export class Weather {
         c.xz = rot * c.xz;
         if (kind > 1.5) { vec2 wd = normalize(uWind + 1e-5); c.xz += wd * dot(c.xz, wd) * 0.9; c.y *= 1.5; }   // smoke: stretched downwind
         float alt = uAlt * (kind > 1.5 ? mix(0.25, 1.0, 1.0 - low) : 1.0);
-        float shr = wShrink(vec3(w.x, alt + R * 0.5, w.y));          // the whole cluster shrinks away, so it keeps its shape
-        R *= shr;
+        // the whole cluster shrinks away, so it keeps its shape. --- polish --- A storm cell does not part at the centre
+        // of the screen (that hid the storm you had flown to see): it stays whole and turns translucent instead.
+        vec2 sh2 = wShrink2(vec3(w.x, alt + R * 0.5, w.y));
+        float sF = kind < 1.5 ? max(storm, iB.z * 0.85) : 0.0;        // this cluster's own tower, or the storm field it sits in
+        float sK = smoothstep(0.16, 0.42, sF);
+        R *= mix(sh2.x, max(sh2.x, 0.85), sK) * sh2.y;
+        float fadeC = mix(1.0, 0.34 + 0.66 * sh2.x, sK);
         vec3 cw = vec3(w.x, alt, w.y) + c * R;
         float prw = pr * R;
         vec4 mv = viewMatrix * vec4(cw, 1.0);
@@ -477,7 +496,7 @@ export class Weather {
         mv.xy += aCorner * prw * 1.03;
         gl_Position = projectionMatrix * mv;
         vCorner = aCorner * 1.03; vCW = cw; vPr = prw; vBase = alt + R * 0.05; vR = max(R, 1e-3);
-        vDat = vec4(storm, low, 0.0, kind); vSeed = seed; vD = D;
+        vDat = vec4(storm, sF, fadeC, kind); vSeed = seed; vD = D;
       }`;
     const fs = /* glsl */`
       uniform vec3 uSunDir, uSunCol, uAmbSky, uAmbGround, uFogCol, uCamPos, uGlowCol; uniform float uFogNear, uFogFar, uOpacity, uFlash, uTime, uGlow, uNightDim;
@@ -499,7 +518,10 @@ export class Weather {
         float h = clamp((P.y - vBase) / (vR * (1.0 + 2.0 * storm)), 0.0, 1.0);
         vec3 alb = vec3(0.93, 0.93, 0.95) * (0.96 + 0.08 * fract(vSeed * 17.3 + vCW.y * 0.37));
         alb = mix(alb, vec3(0.6, 0.64, 0.74), storm * (1.0 - smoothstep(0.0, 0.3, h)) * 0.85);
-        alb = mix(alb, vec3(0.55, 0.59, 0.71), min(1.0, storm * 1.2) * 0.62 * (1.0 - 0.55 * smoothstep(0.55, 1.0, h)));   // --- polish --- storm cells are bruised grey below their white tops
+        // --- polish --- storm cells are slate grey right through, seen from above as well: dark bases, bruised flanks,
+        // and tops that are grey-white instead of plain white (the towers and anvils are what a map view looks down on)
+        float stK = smoothstep(0.08, 0.6, vDat.y), topH = smoothstep(0.5, 1.0, h);
+        alb = mix(alb, vec3(0.31, 0.34, 0.43), stK * (0.92 - 0.36 * topH));
         if (kind > 1.5) alb = vec3(0.56, 0.52, 0.5);
         float ndl = dot(n, uSunDir);
         float diff = smoothstep(-0.35, 1.0, ndl);
@@ -508,6 +530,7 @@ export class Weather {
         vec3 col = alb * (amb * 1.15 + uSunCol * diff * mix(0.8, 1.0, occ)) * 0.3183;
         col += alb * uGlowCol * uGlow * (0.25 + 0.45 * smoothstep(-0.3, 0.6, ndl)) * 0.3183;   // sunset scatter: pink-gold clouds
         col += uSunCol * pow(1.0 - nv.z, 2.5) * 0.05 * smoothstep(-0.2, 0.4, ndl);
+        if (kind < 1.5) col *= 1.0 - stK * (0.42 - 0.2 * topH);   // thick cloud lets less light through
         col = mix(vec3(dot(col, vec3(0.3, 0.5, 0.2))), col, mix(0.55, 1.0, uNightDim)) * mix(0.55, 1.0, uNightDim);   // moonlit: dimmer, greyer
         if (storm > 0.35 && uFlash > 0.0) {   // lightning: brief rate-limited flicker inside some storm cells
           float r = 0.06 + 0.05 * fract(vSeed * 5.7), cyc = uTime * r + vSeed * 13.7, ph = fract(cyc);
@@ -517,7 +540,7 @@ export class Weather {
         }
         col = mix(col, uFogCol, smoothstep(uFogNear, uFogFar, length(P - uCamPos)) * 0.85);
         float rim = 1.0 - smoothstep(1.0 - 2.5 * fwidth(d2), 1.0, d2);
-        float a = uOpacity * smoothstep(0.1, 0.22, vD) * rim * (kind > 1.5 ? 0.75 : 1.0);
+        float a = uOpacity * smoothstep(0.1, 0.22, vD) * rim * (kind > 1.5 ? 0.75 : 1.0) * vDat.z;
         if (a < 0.02) discard;
         gl_FragColor = vec4(col, a);
         #include <tonemapping_fragment>
@@ -814,7 +837,7 @@ export class Weather {
     const put = (r, a, D, st) => {
       if (n >= 140) return;
       A[n * 4] = c.x + Math.cos(a) * r * c.R; A[n * 4 + 1] = c.z + Math.sin(a) * r * c.R; A[n * 4 + 2] = (n * 0.618) % 1; A[n * 4 + 3] = D * c.str;
-      B[n * 4] = st; B[n * 4 + 1] = 0; B[n * 4 + 2] = 0; B[n * 4 + 3] = 1; this.iCarr[n] = ic; n++;
+      B[n * 4] = st; B[n * 4 + 1] = 0; B[n * 4 + 2] = 0.55; B[n * 4 + 3] = 1; this.iCarr[n] = ic; n++;   // B.z: the storm it belongs to (polish)
     };
     const ic = (52 * this.lod.zsFar) / Math.max(1, this.cU.uSize.value);
     for (let m = 0; m < 2; m++) for (let s = 0; s < 30; s++) {
@@ -882,7 +905,7 @@ export class Weather {
         const seed = this.latSeed[lk];
         const sto = st * smooth(0.55, 1.0, D) * this.latStorm[lk];
         A[n * 4] = ax; A[n * 4 + 1] = az; A[n * 4 + 2] = seed; A[n * 4 + 3] = Math.min(1, D);
-        B[n * 4] = sto; B[n * 4 + 1] = 0; B[n * 4 + 2] = 0; B[n * 4 + 3] = 0; IC[n] = wgt;
+        B[n * 4] = sto; B[n * 4 + 1] = 0; B[n * 4 + 2] = Math.min(1, st); B[n * 4 + 3] = 0; IC[n] = wgt;   // B.z: how stormy the sky is here, whatever this one cluster's tower does (polish)
         n++;
         if (sto > 0.3 && seed < 0.7 && nr < MAXR && storms > 0) {
           R[nr * 4] = ax; R[nr * 4 + 1] = az; R[nr * 4 + 2] = seed; R[nr * 4 + 3] = Math.min(1, D);

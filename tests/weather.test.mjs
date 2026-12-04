@@ -88,6 +88,7 @@ test("summary: the shape the hub badge reads, for every month and phase", () => 
     assert.ok(typeof s.headline === "string" && s.headline.length > 8 && s.headline.length < 140, s.headline);
     assert.equal(s.regions.length, REGIONS.length);
     for (const r of s.regions) { assert.ok(r.name && r.icon && r.note, JSON.stringify(r)); assert.ok(REGIMES[r.regime], r.regime); }
+    for (const r of s.regions) assert.ok(r.label && r.lon > 110 && r.lon < 156 && r.lat < -9 && r.lat > -45 && r.rLon > 0 && r.rLat > 0, "a region says where it is, so the hub can fly there: " + JSON.stringify(r));
     for (const c of p.cells) for (const k of ["cloud", "clear", "storm", "dust", "haze", "wet", "dry", "frost", "snow"]) assert.ok(c[k] >= 0 && c[k] <= 1, k + " " + c[k]);
   }
   assert.match(weatherPatterns({ month: 7 }).headline, /^Winter: /);

@@ -94,6 +94,26 @@ body:not(.show-style) .lil-gui.root { display: none; }
 #brand { display: flex; flex-direction: column; justify-content: center; padding: 0 18px 0 16px; border-right: 1px solid var(--edge); min-width: 178px; background: linear-gradient(90deg, rgba(47, 111, 104, 0.35), transparent); }
 #brand .date { font: 700 17px/1.1 var(--display); letter-spacing: 0.06em; color: var(--gold-hi); white-space: nowrap; }
 #brand .sub { font-size: 12.5px; color: var(--ink-dim); margin-top: 3px; white-space: nowrap; }
+/* season + weather chip under the date (in place of the old season line); its tooltip lists the top three regions */
+.has-wx #brand .sub { display: none; }
+#wx { position: relative; display: flex; align-items: center; margin-top: 4px; }
+#wx:empty { display: none; }
+.hub #wxChip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; margin-left: -3px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(214, 178, 98, 0.1); color: var(--cream); font: 600 12px/1.15 var(--body); white-space: nowrap; }
+.hub #wxChip:hover:not(:disabled), #wx:focus-within #wxChip { border-color: var(--gold); background: rgba(214, 178, 98, 0.2); }
+#wxChip .si, #wxChip .wi { font-size: 12.5px; line-height: 1; }
+#wxChip .sep { width: 1px; height: 11px; background: var(--edge); }
+#wxChip .wl { color: var(--gold-hi); max-width: 118px; overflow: hidden; text-overflow: ellipsis; }
+#wxTip { position: absolute; top: calc(100% + 5px); left: -4px; z-index: 30; width: 318px; padding: 11px 12px 9px; background: var(--sheet, #14211f); border: 1px solid var(--gold); border-radius: 10px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55); opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity 0.14s, transform 0.14s, visibility 0s 0.14s; }
+#wx:hover #wxTip, #wx:focus-within #wxTip { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+#wxTip::before { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: 12px; }
+#wxTip .k { font: 600 11px/1.2 var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
+#wxTip p { margin: 5px 0 7px; font-size: 13px; line-height: 1.35; color: var(--cream); white-space: normal; }
+.hub #wxTip button { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 6px; width: 100%; padding: 6px 6px; border: 0; border-top: 1px solid rgba(214, 178, 98, 0.14); border-radius: 0; background: none; text-align: left; font: 500 13px/1.2 var(--body); color: var(--cream); }
+.hub #wxTip button:hover:not(:disabled) { background: rgba(214, 178, 98, 0.14); }
+#wxTip .rn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#wxTip .rl { color: var(--gold-hi); font-weight: 600; white-space: nowrap; }
+#wxTip .hint { margin-top: 6px; font-size: 11.5px; color: var(--ink-dim); white-space: normal; }
+@media (prefers-reduced-motion: reduce) { #wxTip { transition: none; } }
 #inds { flex: 1; display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 #inds::-webkit-scrollbar { display: none; }
 .hub .ind { flex: 1 0 auto; min-width: 88px; border: 0; border-right: 1px solid var(--edge-soft); border-radius: 0; background: none; padding: 6px 11px; text-align: left; display: flex; flex-direction: column; justify-content: center; }
@@ -372,6 +392,11 @@ body.observe .hub #ticker { text-overflow: clip; }
 .ov-weather ul { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
 .ov-weather li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid rgba(214, 178, 98, 0.1); }
 .ov-weather li span + span { color: var(--ink-dim); text-align: right; }
+.ov-weather li:has(.ov-region) { padding: 0; }
+.hub .ov-region { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 3px 4px; margin: 0 -4px; width: calc(100% + 8px); border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: left; }
+.hub .ov-region:hover:not(:disabled) { background: rgba(214, 178, 98, 0.14); }
+.ov-region span + span { color: var(--gold-hi); text-align: right; white-space: nowrap; }
+.ov-weather .ov-hint { margin-top: 6px; font-size: 11.5px; color: var(--ink-dim); }
 .ov-tiles { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
 .hub .ov-tile { text-align: left; background: var(--well); border: 1px solid var(--edge-soft); border-radius: 8px; padding: 9px 11px 8px; display: flex; flex-direction: column; gap: 1px; min-width: 0; position: relative; overflow: hidden; }
 .hub .ov-tile:hover:not(:disabled) { border-color: var(--gold); background: rgba(47, 111, 104, 0.3); }

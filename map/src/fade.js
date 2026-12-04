@@ -5,6 +5,25 @@ import * as THREE from "three";
 // reads as "the forest grows in as you zoom".
 export const camUniform = { value: new THREE.Vector3() };
 export const nightUniform = { value: 0 };
+// --- polish --- The hub's weather patterns, for anything that grows: a small texture over the cloud domain written by
+// weather.js (R = drought, G = rain-soaked; both ease in). Crop fields and farm tiles read it once per VERTEX (a field
+// is two triangles), so drought and flood show in the paddocks for no per-pixel cost.
+function blankTex() { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; }
+export const patUniform = { tex: { value: blankTex() }, dom: { value: new THREE.Vector4(0, 0, 1, 1) } };
+export const PAT_GLSL = `
+uniform sampler2D uWPat; uniform vec4 uWPatDom;
+vec2 wPat(vec2 xz) { return texture2D(uWPat, (xz - uWPatDom.xy) / uWPatDom.zw).rg; }
+// c is a calendar colour (sRGB); pt = (drought, soaked); amt = how exposed this crop is (irrigated ones less)
+vec3 wPatTint(vec3 c, vec2 pt, float amt) {
+  float l = dot(c, vec3(0.3, 0.59, 0.11));
+  vec3 parched = mix(vec3(l * 1.04), vec3(0.74, 0.60, 0.42), 0.62);                 // bleached straw and bare brown ground
+  c = mix(c, parched, clamp(pt.x * amt * 0.8, 0.0, 0.8));
+  vec3 lush = c * vec3(0.76, 0.97, 0.72);                                            // deeper and greener, never brighter
+  c = mix(c, lush, clamp(pt.y * 0.7, 0.0, 0.7));
+  return c * mix(vec3(1.0), vec3(0.86, 0.90, 0.92), clamp(pt.y * 0.6, 0.0, 0.6));    // and soaked, like the ground around it
+}`;
+export function patUniforms(sh) { sh.uniforms.uWPat = patUniform.tex; sh.uniforms.uWPatDom = patUniform.dom; }
+// --- end polish ---
 
 export function makeFading(mat, fade, { tint = false, windows = null } = {}) {
   mat.onBeforeCompile = (sh) => {

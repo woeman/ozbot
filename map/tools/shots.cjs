@@ -19,6 +19,13 @@ const SHOTS = {
   "close-darling-downs": [3, 14.5, 151.3, -27.6, 80, 0, 0, {}],
   "close-darling-downs-spring": [9, 9.0, 151.3, -27.6, 80, 0, 0, {}],
   "close-darling-downs-drought": [3, 14.5, 151.3, -27.6, 80, 0, 0, { enso: 1, shocks: [drought] }],
+  "close-darling-downs-flood": [3, 14.5, 151.3, -27.6, 80, 0, 0, { enso: -1, shocks: [{ type: "flood", lon: 151.3, lat: -27.6, radiusKm: 260, intensity: 1, stage: "active", label: "Flood" }] }],
+  "crops-riverina-normal": [9, 13.0, 146.0, -34.6, 60, 0, 0, {}],
+  "crops-riverina-drought": [9, 13.0, 146.0, -34.6, 60, 0, 0, { enso: 1, shocks: [{ type: "drought", lon: 146.0, lat: -34.6, radiusKm: 420, intensity: 1, stage: "active", label: "Drought" }] }],
+  "storm-topdown": [1.5, 15.5, 132.4, -14.2, 620, 0, 0, { enso: -1 }],
+  "storm-centre": [1.5, 15.5, 130.3, -13.4, 620, 0, 0, { enso: -1 }],
+  "storm-centre-east": [1.5, 16.0, 152.9, -27.6, 700, 0, 0, { enso: -1, shocks: [{ type: "flood", lon: 153.0, lat: -27.5, radiusKm: 260, intensity: 1, stage: "active", label: "Flood" }] }],
+  "storm-topdown-close": [1.5, 15.5, 132.4, -14.2, 330, 0, 0, { enso: -1 }],
   "close-beach-coast": [2, 13.0, 153.3, -28.2, 70, 0, 0, {}],
   "monsoon-top-end": [1.5, 15.5, 132.6, -13.6, 900, 0, 0, { enso: -1 }],
   "monsoon-storm-close": [1.5, 15.5, 132.4, -14.2, 380, 0, 0.4, { enso: -1 }],
@@ -45,6 +52,7 @@ const SHOTS = {
     const cap = await page.evaluate(async ([m, hour, lon, lat, dist, yaw, tilt, w, frames]) => {
       const oz = window.oz, raf = () => new Promise((r) => requestAnimationFrame(r));
       oz.S.lighting.autoTime = false; oz.S.lighting.timeOfDay = hour;
+      oz.paused = false;   // the title screen rests the map after a few seconds: wake it for the shot
       const s = window.ozWeather.preview({ month: m, enso: w.enso || 0, zones: w.zones || null, shocks: w.shocks || [] });
       oz.snapSeason(); oz.lookAt(lon, lat, dist, yaw, tilt);
       await oz.detailReady();

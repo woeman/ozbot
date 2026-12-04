@@ -136,7 +136,7 @@ function main() {
   function colours() {
     const m = S.lighting.month, d = Math.abs(((m - lastMonth + 18) % 12) - 6), pv = weather.patVersion;   // d = months apart, the short way round
     const fade = !S.lighting.autoTime && shownMonth !== null && d < 1.6 && (d > 0.4 || pv !== lastPat);
-    terrain.updateColours(S, m, fade); lastMonth = m; lastPat = pv;
+    terrain.updateColours(S, m, fade, fade); lastMonth = m; lastPat = pv;   // a fade is worked out a slice a frame (terrain.colourStep below)
   }
   // --- end polish ---
   function biomes() { terrain.updateBiomes(S); colours(); }
@@ -402,6 +402,7 @@ function main() {
       if (L.autoTime || shownMonth === null || Math.abs(d) < 0.01 || Math.abs(d) > 1.6) shownMonth = realMonth;
       else shownMonth = ((shownMonth + Math.sign(d) * Math.min(Math.abs(d), dt / 1.2) - 1 + 12) % 12) + 1;
       L.month = shownMonth;
+      terrain.colourStep(4);   // a pending month recolour: about 4 ms of it a frame
       const sm = terrain.uniforms.uSeasonMix; if (sm.value < 1) sm.value = Math.min(1, sm.value + dt / 1.2);
       // close-zoom detail textures: loaded once when first wanted, faded in by camera distance, off on Low quality
       const detOn = S.quality.detailTextures !== false && (!perfNoDetail || forceDetail);
@@ -480,7 +481,7 @@ function main() {
     },
     detail: terrain.detail,
     detailReady: () => (S.quality.detailTextures !== false ? terrain.detail.load(renderer) : Promise.resolve(false)),
-    snapSeason: () => { shownMonth = S.lighting.month; terrain.uniforms.uSeasonMix.value = 1; },
+    snapSeason: () => { terrain.colourFlush(); shownMonth = S.lighting.month; terrain.uniforms.uSeasonMix.value = 1; },
     viewCentre: () => ({ x: ctl.target.x, z: ctl.target.z, dist: ctl.dist }),
     // megabytes of texture the map holds on the graphics card (every texture a material or uniform points at, plus the shadow map)
     textureMB() {

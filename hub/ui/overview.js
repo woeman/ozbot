@@ -55,7 +55,7 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
       headline = w.headline || "";
       for (const r of (Array.isArray(w.regions) ? w.regions : []).slice(0, 7)) {
         if (typeof r === "string") rows.push([r, ""]);
-        else if (r) rows.push([`${r.icon ? r.icon + " " : ""}${r.name || r.label || r.region || r.state || ""}`, r.text || r.summary || r.headline || r.condition || r.weather || ""]);
+        else if (r) rows.push([`${r.icon ? r.icon + " " : ""}${r.name || r.region || r.state || r.label || ""}`, (r.name ? r.label : "") || r.text || r.summary || r.headline || r.condition || r.weather || "", r]);
       }
     } else {
       const o = g.outlook(), bits = [];
@@ -72,7 +72,11 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     return h("section", { class: "ov-card ov-weather" }, h("h3", { text: "Season and weather" }),
       h("div", { class: "big-season" }, h("span", { class: "ic", "aria-hidden": "true" }, icon), name),
       headline ? h("p", { class: "wh", text: headline }) : null,
-      rows.length ? h("ul", null, rows.map(([a, b]) => h("li", null, h("span", { text: a }), h("span", { text: b })))) : null);
+      // a region that says where it is can be flown to (go.region is the hub's fly hook)
+      rows.length ? h("ul", null, rows.map(([a, b, r]) => (r && go.region && Number.isFinite(r.lon) && Number.isFinite(r.lat)
+        ? h("li", null, h("button", { class: "ov-region", title: (r.note ? r.note + ". " : "") + "Click to fly the map there.", onclick: () => close(() => go.region(r)) }, h("span", { text: a }), h("span", { text: b })))
+        : h("li", null, h("span", { text: a }), h("span", { text: b }))))) : null,
+      rows.some((x) => x[2] && Number.isFinite(x[2].lon)) && go.region ? h("div", { class: "ov-hint", text: "Click a region to fly the map there." }) : null);
   }
   function scoreCard(g) {
     return h("section", { class: "ov-card ov-score" }, h("h3", { text: "The national scorecard" }),

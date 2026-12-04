@@ -4,7 +4,7 @@
 // piles up storm cloud; a heatwave shimmers; a thin snow season leaves the Alps half bare.
 //
 //   startWeather(oz)                    called once from hub/main.js after the hub has started
-//   window.ozWeatherSummary()           -> { month, season: { key, name, icon }, headline, regions: [{ name, regime, icon, note }] }
+//   window.ozWeatherSummary()           -> { month, season: { key, name, icon }, headline, regions: [{ name, regime, label, icon, note, lon, lat, rLon, rLat }] }
 //                                          (regions sorted most newsworthy first; the hub's badge renders it)
 //   window "oz:weather" event           fired with that summary whenever it changes
 //   window.OzUI?.radio?.ambience(k, l)  set about twice a second from the weather under the camera when zoomed in:
