@@ -1,6 +1,9 @@
 // Kurrajong Downs on the hub's screen: the farm's figures in the Dalby site panel, and the full-screen
 // frame that opens the farm game itself. The game page (woeman/kurrajong-downs, opened with ?linked=1)
 // and this file talk by postMessage; the messages are listed in that repo's js/linked/bridge.js.
+// Music: the hub's radio (OzUI.radio, hub/theme/oz-ui.js) keeps playing while this frame is open, so the game page
+// must not start music of its own when it is opened with ?linked=1. Its copy of oz-ui.js hands it the hub's radio
+// when the two pages share a site (OzUI.framedByHub); when they do not (file://, another host) it should stay silent.
 import { h, put, pct } from "../ui/dom.js";
 
 // Where the playable farm lives. A copy beside the hub (farm/index.html, see tools/sync-farm.sh) wins,

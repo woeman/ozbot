@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import { toXZ, fbm, hash2, smooth, pointInRing } from "./geo.js";
+// --- polish ---
+import { DetailTextures, DETAIL_GLSL_DECL, DETAIL_GLSL } from "./detail.js";
+import { agRegion } from "./season.js";
+// --- end polish ---
 
 // OzBot perf: a tiling random texture for the terrain shader's value noise (see tn() below).
 function noiseTexture() {
@@ -214,6 +218,14 @@ export class Terrain {
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
+    // --- polish --- the colours being faded TO (the season cross-fade mixes color -> aColB by uSeasonMix), and the
+    // detail texture weights per vertex: x forest, y alpine, z claypan / salt / drought-cracked, w Pilbara ironstone
+    this.colB = new Float32Array(this.N * 3);
+    geo.setAttribute("aColB", new THREE.BufferAttribute(this.colB, 3));
+    this.aTex = new Uint8Array(this.N * 4);
+    geo.setAttribute("aTex", new THREE.BufferAttribute(this.aTex, 4, true));
+    this.detail = new DetailTextures();
+    // --- end polish ---
     this.geometry = geo;
     this.aFarm = new Float32Array(this.N); this.aDesert = new Float32Array(this.N); this.aUrban = new Float32Array(this.N);
     geo.setAttribute("aUrban", new THREE.BufferAttribute(this.aUrban, 1));
@@ -228,6 +240,8 @@ export class Terrain {
     this.uniforms = { uNoiseTex: { value: noiseTexture() }, uPatch: { value: 0.5 }, uPatchKm: { value: 20 }, uDune: { value: 0.5 }, uCamDist: { value: 1000 }, uNight: { value: 0 }, uGrain: { value: 0 }, uGW: { value: 0 }, uGDark: { value: 0 }, uEarth: { value: new THREE.Color("#4a3a28") },
       uLinePx: { value: 0 }, uStatePx: { value: 0 }, uLineDark: { value: 0.3 }, uStateCol: { value: new THREE.Color("#5a4a3a") }, uStateAlpha: { value: 0.8 }, uStateHalo: { value: 0.1 },
       uRelief: { value: 0 }, uReliefFar: { value: 0 }, uRock: { value: 0 }, uMottle: { value: 0 }, uBump: { value: 0 }, uRockCol: { value: new THREE.Color("#8a5a40") }, uSunDir: { value: new THREE.Vector3(-0.6, 0.55, -0.6).normalize() } };
+    // --- polish --- season cross-fade and close-zoom detail textures (see detail.js). uDetail is set every frame by main.js.
+    Object.assign(this.uniforms, { uSeasonMix: { value: 1 }, uDetTex: this.detail.uniform, uDetail: { value: 0 }, uDetSeason: { value: new THREE.Vector4(0.5, 0, 0, 0) } });
     // --- water agent --- coast shading (beaches, sea cliffs, mangroves) from coast.js: shore distance (ocean data texture, A) + coast types
     Object.assign(this.uniforms, { uShoreTex: { value: null }, uCoastTex: { value: null }, uCoastOn: { value: 0 }, uCMin: { value: new THREE.Vector2() }, uCSize: { value: new THREE.Vector2(1, 1) }, uCN: { value: new THREE.Vector2(1, 1) },
       uBeachKm: { value: 0.8 }, uBeach: { value: 1 }, uCliff: { value: 1 }, uMangrove: { value: 1 }, uSandCol: { value: new THREE.Color("#efe2bc") }, uWetSandCol: { value: new THREE.Color("#c9b48a") },
@@ -236,7 +250,8 @@ export class Terrain {
     this.material.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.uniforms);
       sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute float aFarm; attribute float aDesert; attribute float aUrban; attribute float aGroove; attribute float aStateD; attribute float aRelief; varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;")
+        .replace("#include <common>", "#include <common>\nattribute float aFarm; attribute float aDesert; attribute float aUrban; attribute float aGroove; attribute float aStateD; attribute float aRelief; varying float vRelief; varying vec3 vN; varying float vGroove; varying float vStateD; varying float vFarm; varying float vDesert; varying float vUrban; varying vec3 vWP;\nattribute vec3 aColB; attribute vec4 aTex; uniform float uSeasonMix; varying vec4 vTex; /* polish */")
+        .replace("#include <color_vertex>", "#include <color_vertex>\nvColor.rgb = mix(vColor.rgb, aColB, uSeasonMix); vTex = aTex; /* polish: season cross-fade */")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvFarm = aFarm; vDesert = aDesert; vUrban = aUrban; vGroove = aGroove; vStateD = aStateD; vRelief = aRelief; vN = objectNormal; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", `#include <common>
@@ -249,7 +264,8 @@ export class Terrain {
           // OzBot perf: value noise from a 256 x 256 random texture, one lookup instead of four hashes. The terrain calls
           // it about thirty times a pixel; this took a third off the whole map's drawing time on a MacBook.
           uniform sampler2D uNoiseTex;
-          float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(uNoiseTex, (i+f+0.5)/256.0).r; }`)
+          float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return texture2D(uNoiseTex, (i+f+0.5)/256.0).r; }
+          ${DETAIL_GLSL_DECL}`)
         .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
           // micro relief: bump the shading normal with noise sized to the zoom, strongest on rugged ground,
           // so hills and ridges read as crinkled, eroded country at every zoom
@@ -264,6 +280,7 @@ export class Terrain {
         .replace("#include <color_fragment>", `#include <color_fragment>
           {
             float far = 1.0 - smoothstep(900.0, 2600.0, uCamDist);
+            float nMot = -1.0;   // --- polish --- the mottle's 55 km noise, kept for the detail textures (one lookup, two uses)
             // paddock patchwork: rotated field grid, a new angle every ~150 km
             vec2 big = floor(vWP.xz / 150.0);
             float ang = th(big) * 1.2 - 0.6;
@@ -307,7 +324,8 @@ export class Terrain {
                 diffuseColor.rgb = mix(diffuseColor.rgb, rc * (0.75 + 0.5 * crag), rk * smoothstep(0.35, 0.6, crag + vRelief * 0.4));
               }
               if (uMottle > 0.0) {
-                float m = tn(vWP.xz / 160.0) * 0.6 + tn(vWP.xz / 55.0 + 4.0) * 0.4;
+                nMot = tn(vWP.xz / 55.0 + 4.0);
+                float m = tn(vWP.xz / 160.0) * 0.6 + nMot * 0.4;
                 diffuseColor.rgb *= 1.0 + (m - 0.5) * uMottle * (0.5 + zf);
               }
             }
@@ -336,6 +354,7 @@ export class Terrain {
             }
             // --- water agent --- beaches with wet sand at the waterline, banded sea cliffs, dark mangrove fringes.
             // Widths grow with zoom so the coastline still reads from far out.
+            float dBeach = 0.0, dShore = 0.0;   // --- polish --- kept for the detail textures below
             if (uCoastOn > 0.5) {
               vec2 cuv = (clamp((vWP.xz - uCMin) / uCSize, 0.0, 1.0) * (uCN - 1.0) + 0.5) / uCN;
               float sa = texture2D(uShoreTex, cuv).a * 2.0 - 1.0;
@@ -359,11 +378,16 @@ export class Terrain {
               float strata = 0.5 + 0.5 * sin(vWP.y * 26.0 + tn(vWP.xz * 0.8) * 3.0);
               vec3 cc = uCliffCol * (0.62 + 0.5 * strata) * (0.88 + 0.24 * tn(vWP.xz * 2.0));
               diffuseColor.rgb = mix(diffuseColor.rgb, cc, min(1.0, cl * max(steep * 1.2, 0.55)));
+              dBeach = clamp(beach * (1.0 - vUrban * 0.5), 0.0, 1.0); dShore = clamp(cl, 0.0, 1.0);   // --- polish ---
             }
             // --- end water agent ---
+            // --- polish --- close-zoom detail textures (detail.js): multiply the painted colour, only when the camera is near
+            float nDune = tn(vWP.xz / 25.0);   // the dune streaks' noise (below), which the detail textures use too
+            ${DETAIL_GLSL}
+            // --- end polish ---
             // desert dune streaks (NW-SE), warped by noise
             vec2 dd = vWP.xz;
-            float ph = dot(dd, normalize(vec2(0.8, 0.6))) / 1.3 + tn(dd / 25.0) * 8.0;
+            float ph = dot(dd, normalize(vec2(0.8, 0.6))) / 1.3 + nDune * 8.0;
             float dune = smoothstep(0.55, 1.0, sin(ph) * 0.5 + 0.5);
             diffuseColor.rgb *= 1.0 + (dune - 0.4) * 0.3 * uDune * vDesert * (1.0 - smoothstep(180.0, 550.0, uCamDist));
           }`)
@@ -523,7 +547,45 @@ export class Terrain {
   }
 
   // ---------- colours (palette + season) ----------
-  updateColours(S, month) {
+  // --- polish --- `fade`: keep what is on screen now as the "from" colours and cross-fade to the new ones
+  // (main.js runs uSeasonMix from 0 to 1 over about a second), so a month ticking over never pops.
+  // `spread` (with fade): do the work a slice at a time from colourStep(), which main.js calls every frame, instead of
+  // all at once. The new colours are worked out into a spare array while the map carries on drawing (and fading) what
+  // it has; when the last slice is in they go to the graphics card over three frames (the hidden "from" set first) and
+  // the fade starts. A month ticking over used to be one long frame (~100 ms on a slow machine, 400,000 cells); now no
+  // frame carries more than a few ms of it. A second request while one is running waits its turn (latest wins), so at
+  // 4x speed the paint keeps moving instead of restarting for ever.
+  updateColours(S, month, fade = false, spread = false) {
+    if (spread && fade && this._coloured) {
+      if (this._job) this._next = [S, month]; else this._job = this._colourGen(S, month, true, true);
+      this.colourBusy = true; return;
+    }
+    this._job = null; this._next = null; this.colourBusy = false;
+    const gen = this._colourGen(S, month, fade, false);
+    while (!gen.next().done) { /* all of it now */ }
+  }
+  /** Run the pending recolour for about `budgetMs` (twice that when another one is already waiting). Returns true while there is more to do. */
+  colourStep(budgetMs = 4) {
+    if (!this._job) return false;
+    const t0 = performance.now(), budget = this._next ? budgetMs * 2 : budgetMs;
+    for (;;) {
+      const r = this._job.next();
+      if (r.done) {
+        this._job = this._next ? this._colourGen(this._next[0], this._next[1], true, true) : null; this._next = null;
+        this.colourBusy = !!this._job; return this.colourBusy;
+      }
+      if (r.value === 1 || performance.now() - t0 >= budget) return true;   // 1 = "the rest waits for the next frame"
+    }
+  }
+  /** Finish a pending recolour now (screenshots, tests, snapSeason). */
+  colourFlush() { while (this._job) { const j = this._job; this._job = null; while (!j.next().done) { /* */ } if (this._next) { this._job = this._colourGen(this._next[0], this._next[1], true, true); this._next = null; } } this.colourBusy = false; }
+  *_colourGen(S, month, fade, spread) {
+    if (!spread && fade && this._coloured) {
+      const A = this.col, Bc = this.colB, mx = this.uniforms.uSeasonMix.value;
+      if (mx >= 0.999) A.set(Bc); else if (mx > 0.001) for (let i = 0; i < A.length; i++) A[i] += (Bc[i] - A[i]) * mx;
+      this.uniforms.uSeasonMix.value = 0;
+    }
+    if (spread && !this.colC) this.colC = new Float32Array(this.N * 3);
     const G = this.G, P = S.palette, T = S.terrain, Bs = S.biomes, W = this.weights;
     const C = (h) => new THREE.Color(h);
     const col = {
@@ -541,11 +603,23 @@ export class Terrain {
     const stateCols = G.states.map((s) => C(P.stateColours[s.code] || "#ffffff"));
     const patch = Bs.patchSizeKm, pw = Bs.patchwork;
     const tmp = new THREE.Color();
-    const c = this.col;
+    const c = spread ? this.colC : this.colB;   // --- polish --- (was this.col) painted into the fade target (or, spread, into the spare array)
+    // --- polish --- seasons you can see from the whole-continent view, and the hub's weather patterns (drought, flood rain)
+    const ST = S.lighting.seasonTint ?? 1;
+    const bumpM = (mid, half, soft = 0.7) => { const d = Math.abs(((month - mid + 18) % 12) - 6); return 1 - smooth(half - soft, half + soft, d); };
+    const sSummer = smooth(0.25, 0.9, ph(1.6)), sGreen = smooth(0.3, 0.9, ph(8.3)), sAutumn = bumpM(4.7, 1.0), sSpring = bumpM(9.4, 1.2), sFrost = bumpM(7.2, 1.3);
+    const wetN = smooth(0.2, 0.85, ph(2.0));
+    const K = { straw: C("#cdb47a"), lush: C("#7c9c5e"), russet: C("#b9673a"), frost: C("#dde6e6"), canola: C("#d9c53c"), savGreen: C("#8ea862"), savGold: C("#c8a765"),
+      parched: C("#b89a6c"), desertGreen: C("#a7a672"), wild: [C("#b58ac6"), C("#e2c84e"), C("#e48cab")] };
+    const wx = this.wx && this.wx.pT ? this.wx : null;
+    if (!this.agW) { this.agW = new Float32Array(this.N); for (let k = 0; k < this.N; k++) if (G.mask[k] >= 40) this.agW[k] = agRegion(this.lon[k], this.lat[k]); }
+    const aTex = this.aTex;
+    const detSeason = Math.max(0.12, bumpM(2.3, 2.3, 0.9), 0.7 * bumpM(11.6, 0.9, 0.6));   // stubble (and ripe crop) share of the paddocks
+    // --- end polish ---
     const deep = C(P.oceanDeep), shallow = C(P.oceanShallow);
     const sat = Bs.landSat ?? 1, dim = Bs.landDim ?? 1, gDark = (T.grooveKm > 0 ? T.grooveDark : 0) || 0, earth = C(P.earth || "#4a3a28");
     if (!this.regionKm) this._regions(S);
-    for (let k = 0; k < this.N; k++) {
+    const cells = (k0, k1) => { for (let k = k0; k < k1; k++) {
       const o = k * NB;
       let r = 0, g = 0, b = 0;
       if (G.mask[k] < 40) {
@@ -564,7 +638,8 @@ export class Terrain {
       // alpine with seasonal snow (snow line drops in winter)
       const wa = W[o + B.alpine];
       if (wa > 0) {
-        const s = snowAmt * smooth(Bs.alpineStartM + 50 - (this.lat[k] < -40 ? 250 : 0), Bs.alpineStartM + 550, G.elev[k] + this.noise2[k] * 150);
+        let s = snowAmt * smooth(Bs.alpineStartM + 50 - (this.lat[k] < -40 ? 250 : 0), Bs.alpineStartM + 550, G.elev[k] + this.noise2[k] * 150);
+        if (wx) s = Math.min(1, s * (0.55 + 0.65 * wx.patAt(this.X[k], this.Z[k], "snow")));   // --- polish --- a thin or a bumper snow season
         tmp.copy(col.alpine).lerp(col.snow, s);
         r += wa * tmp.r; g += wa * tmp.g; b += wa * tmp.b;
       }
@@ -577,6 +652,45 @@ export class Terrain {
       this.aDesert[k] = this.lakeType[k] ? 0 : (W[o] + W[o + 1] * 0.5) / sum;
       this.aUrban[k] = wu / sum;
       r /= sum; g /= sum; b /= sum;
+      // --- polish --- season tints and weather patterns
+      {
+        const lat = this.lat[k], lon = this.lon[k], e = G.elev[k], n2 = this.noise2[k], X = this.X[k], Z = this.Z[k];
+        const wDes = W[o] / sum, wScr = W[o + 1] / sum, wFm = wf / sum, wBu = W[o + 3] / sum, wTr = W[o + 4] / sum, wAl = wa / sum;
+        const dry = wx ? wx.patAt(X, Z, "dry") : 0, wet = wx ? wx.patAt(X, Z, "wet") : 0;
+        if (ST > 0 && !this.lakeType[k]) {
+          const mixTo = (col, q) => { if (q > 0.002) { r += (col.r - r) * q; g += (col.g - g) * q; b += (col.b - b) * q; } };
+          const south = smooth(-27.5, -32, lat), north = smooth(-22.5, -17.5, lat);
+          // the southern year: pastures brown off over summer, green up with the winter rain
+          const open = wFm + wScr * 0.7 + wBu * 0.3;
+          mixTo(K.straw, south * open * sSummer * 0.5 * ST);
+          mixTo(K.lush, south * (open + wBu * 0.3) * sGreen * 0.3 * ST);
+          // the northern year: green in the wet, gold in the dry
+          const sav = north * (wTr + wScr + wDes * 0.25);
+          mixTo(K.savGreen, sav * wetN * 0.45 * ST);
+          mixTo(K.savGold, sav * (1 - wetN) * 0.38 * ST);
+          // autumn colour: exotic trees in the cool southern tablelands and towns
+          if (sAutumn > 0.01) {
+            const cool = south * smooth(380, 760, e + (lat < -36.3 ? 260 : 0) + (lat < -40.5 ? 300 : 0)) * (wBu + wFm) + south * (wu / sum) * 0.9;
+            mixTo(K.russet, Math.min(1, cool) * sAutumn * (0.25 + 0.75 * smooth(-0.15, 0.3, n2)) * 0.42 * ST);
+          }
+          // winter frost on the southern tablelands
+          if (sFrost > 0.01) mixTo(K.frost, sFrost * south * smooth(520, 950, e) * (1 - wAl) * (0.6 + 0.4 * hash2(k, 3)) * 0.26 * ST);
+          // spring: canola in the cropping belts, wildflower carpets in the west
+          if (sSpring > 0.01) {
+            mixTo(K.canola, sSpring * this.agW[k] * (wFm + wScr * 0.5) * smooth(0.02, 0.22, n2) * 0.5 * ST);
+            const waBox = Math.min(1, Math.max(0, Math.min(123.5 - lon, lon - 113.5, -25.2 - lat, lat + 34.6) / 0.8));
+            if (waBox > 0) { const hsh = hash2(k, 21); mixTo(K.wild[k % 3], sSpring * waBox * (wScr + wFm * 0.6 + wDes * 0.5) * smooth(0.45, 0.8, hsh) * 0.42 * ST); }
+          }
+          // weather patterns from the hub: drought parches, flood rain greens (and the desert flushes green)
+          if (dry > 0.01) mixTo(K.parched, dry * (wFm + wBu * 0.55 + wScr * 0.6 + wTr * 0.5) * 0.6);
+          if (wet > 0.01) { mixTo(K.lush, wet * (wFm + wScr * 0.6 + wTr * 0.4 + wBu * 0.2) * 0.3); mixTo(K.desertGreen, wet * wDes * 0.4); }
+        }
+        // detail texture weights
+        const q4 = k * 4, pil = Math.min(1, Math.max(0, (Math.min(lon - 115.2, 121.4 - lon, -20.5 - lat, lat + 24.4) + 0.3) / 0.8));
+        const pan = this.lakeType[k] === 1 ? 1 : this.lakeType[k] === 2 ? 0 : Math.min(1, wDes * smooth(0.16, 0.38, this.noise[k]) * (1 - Math.min(1, this.aRelief[k] * 5)) * 0.9 + dry * 0.75 * (wFm + wScr + wDes * 0.5));
+        aTex[q4] = Math.round(255 * Math.min(1, wBu + wTr)); aTex[q4 + 1] = Math.round(255 * wAl); aTex[q4 + 2] = Math.round(255 * pan); aTex[q4 + 3] = Math.round(255 * pil);
+      }
+      // --- end polish ---
       // lakes
       if (this.lakeType[k] === 1) {
         // salt pans: cream crust with pink and grey-brown patches, not one flat white
@@ -613,11 +727,27 @@ export class Terrain {
       }
       const v = 1 + this.noise2[k] * Bs.colourVariation + (hash2(k, 7) - 0.5) * Bs.colourVariation * 0.6;
       c[k * 3] = r * v; c[k * 3 + 1] = g * v; c[k * 3 + 2] = b * v;
+    } };
+    if (!spread) cells(0, this.N);
+    else for (let k0 = 0; k0 < this.N; k0 += 3000) { cells(k0, Math.min(this.N, k0 + 3000)); yield 0; }
+    const at = this.geometry.attributes, sm = this.uniforms.uSeasonMix;
+    if (spread) {
+      // what is on screen now becomes the "from" set. While the mix is 1 that set is hidden: send it first, then swap.
+      const A = this.col, Bc = this.colB, mx = sm.value;
+      if (mx >= 0.999) { A.set(Bc); at.color.needsUpdate = true; yield 1; Bc.set(this.colC); at.aColB.needsUpdate = true; sm.value = 0; yield 1; }
+      else {
+        if (mx > 0.001) for (let i = 0; i < A.length; i++) A[i] += (Bc[i] - A[i]) * mx;
+        Bc.set(this.colC); at.color.needsUpdate = true; at.aColB.needsUpdate = true; sm.value = 0; yield 1;
+      }
+    } else {
+      // no fade: show the new colours at once
+      if (!fade || !this._coloured) { this.col.set(this.colB); sm.value = 1; } else sm.value = 0;
+      at.aColB.needsUpdate = true; at.color.needsUpdate = true;
     }
-    this.geometry.attributes.color.needsUpdate = true;
-    this.geometry.attributes.aFarm.needsUpdate = true;
-    this.geometry.attributes.aDesert.needsUpdate = true;
-    this.geometry.attributes.aUrban.needsUpdate = true;
+    this._coloured = true;
+    at.aTex.needsUpdate = true; at.aFarm.needsUpdate = true; at.aDesert.needsUpdate = true; at.aUrban.needsUpdate = true;
+    this.uniforms.uDetSeason.value.x = detSeason;
+    // --- end polish ---
     this.uniforms.uPatch.value = pw;
     this.uniforms.uPatchKm.value = patch;
     this.uniforms.uDune.value = Bs.duneStreaks ?? 0.5;

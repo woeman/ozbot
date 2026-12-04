@@ -6,6 +6,7 @@
 <title>OzBot</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<link rel="preload" as="image" href="hub/art/commonwealth-splash.webp">
 <link rel="stylesheet" href="hub/hub.css">
 </head>
 <body>
@@ -44,13 +45,16 @@
 <!-- The hub. Everything below is built by hub/ui/. -->
 <header id="topbar" class="hub"></header>
 <div id="markets" class="hub" aria-label="Markets"></div>
+<div id="goal" class="hub" aria-label="Your goal"></div>
 <aside id="seats" class="hub"></aside>
 <aside id="drawer" class="hub" hidden></aside>
 <aside id="side" class="hub" hidden></aside>
 <footer id="bottombar" class="hub"></footer>
 <div id="explain" class="hub" hidden aria-live="polite"></div>
 <div id="decision" class="hub" hidden></div>
+<div id="election" class="hub" hidden></div>
 <div id="welcome" class="hub" hidden></div>
+<div id="overview" class="hub" hidden role="dialog" aria-label="State of the Nation"></div>
 <div id="hubToast" class="hub"></div>
 
 <div id="loading">Loading the map of Australia…</div>

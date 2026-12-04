@@ -76,6 +76,7 @@ window.OZ_SETTINGS = {
       reliefFar: 0,                // how much more the slope is exaggerated for shading when zoomed right out
       rockTexture: 0,              // crag / banded-rock texture on rugged ground, sized to stay visible at every zoom
       mottle: 0,                   // broad colour mottling so big flat areas are not one flat colour
+      detailTextures: 1.0,         // --- polish --- strength of the close-zoom photo detail (needs quality.detailTextures)
       detailHeight: 0,             // km of procedural ridges and gullies added on top of the real elevation (mostly on rugged ground)
       bump: 0,                     // crinkled micro relief in the shading, sized to the zoom
       lineStyle: "carved",         // "soft" = thin clean lines, "carved" = Vassalia-style dark grooves
@@ -438,6 +439,7 @@ window.OZ_SETTINGS = {
       nightDarkness: 0.75,
       fogTint: 0,           // 0 = haze from the ocean colour, 1 = palette.fog
       fill: 0,              // cool fill light from the far side
+      seasonTint: 1.0,      // --- polish --- how strongly the ground paint follows the season (green wet season, golden dry, browned summer pastures, autumn colour, frost, canola)
       // --- weather agent ---
       skyDome: true,        // gradient sky (horizon haze to zenith, sunset band, stars) that shows when the camera tilts
       goldenHour: 1.0,      // warm amber sun, peach sky light and haze for the hour after sunrise / before sunset
@@ -476,6 +478,10 @@ window.OZ_SETTINGS = {
       eagle: true,          // a wedge-tailed eagle circling over the outback
       bushfireSmoke: false, // summer bushfire smoke plumes drifting downwind
       smokePlumes: 4,
+      // --- polish --- weather patterns (the hub feeds named regimes and shocks in: see hub/weather/)
+      stormSize: 0.5,       // how much a storm cell swells into a tower (was a fixed 0.25)
+      heatHaze: 1.0,        // pale shimmering haze over country in a heatwave or fire weather
+      frost: 1.0,           // frost on the ground under a frost regime (strongest in the morning)
     },
     // --- end weather agent ---
     camera: {
@@ -492,7 +498,9 @@ window.OZ_SETTINGS = {
       trackpadRotate: true, // Safari: two-finger twist on a trackpad rotates the map
     },
     labels: { states: true, regions: true, cities: true, stateFadeKm: 700, cityFadeKm: 1300 },
-    quality: { maxPixelRatio: 1.5, shadowMapSize: 2048, antialias: true },
+    // --- polish --- detailTextures: close-zoom photo detail on the ground (one 5 MB texture array, loaded on demand; off on Low:
+    // window.oz.setQuality("low" | "medium" | "high")). The map also drops it by itself if frames stay slow.
+    quality: { maxPixelRatio: 1.5, shadowMapSize: 2048, antialias: true, detailTextures: true },
     ui: {
       panel: "rgba(18, 28, 44, 0.78)", edge: "rgba(255, 236, 200, 0.25)", accent: "#f2b632", ink: "#fff8ea",
       displayFont: "Georgia, serif", bodyFont: "\"Segoe UI\", system-ui, sans-serif", labelStyle: "plain",

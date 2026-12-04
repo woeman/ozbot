@@ -13,6 +13,10 @@ import { MarketStrip } from "./ticker.js";
 import { createShockUi } from "./shocks-ui.js";
 import { createFx } from "../fx/index.js";
 import { runDemo } from "../fx/demo.js";
+import { OzUI } from "../theme/oz-ui.js";
+import { GOAL, scorecard } from "../goal.js";
+import { createGoalBar, mountRadio, showElection } from "./chrome.js";
+import { createOverview } from "./overview.js";
 
 const SAVE_KEY = "ozbot.hub.autosave.v1";
 const SPEEDS = [{ label: "1×", ms: 3000 }, { label: "2×", ms: 1200 }, { label: "4×", ms: 400 }];
@@ -27,20 +31,44 @@ const INDICATORS = [
   { key: "mortgageRate", label: "Mortgage rate", get: (s) => s.national.mortgageRate, show: (v) => pct(v, 2), d: 2, title: "Variable mortgage rate", minor: true, minSpan: 1 },
   { key: "dwellingPrices", label: "House prices", get: (s) => s.national.dwellingPriceYoY, show: (v) => signed(v, 1, "%"), title: "Dwelling price index (start of 2027 is about 100)", noDelta: true, minor: true, minSpan: 10 },
   { key: "aud", label: "Dollar", get: (s) => s.national.aud, show: (v) => cents(v), title: "Australian dollar in US cents", scale: 100, d: 1, minSpan: 5 },
-  { key: "budgetGDP", label: "Budget balance", get: (s) => s.budget.budgetGDP, show: (v) => pct(v), title: "Budget balance, % of GDP (below zero is a deficit)", minSpan: 2 },
+  { key: "budgetGDP", label: "Budget", get: (s) => s.budget.budgetGDP, show: (v) => pct(v), title: "Budget balance, % of GDP (below zero is a deficit)", minSpan: 2 },
   { key: "debtGDP", label: "Govt debt", get: (s) => s.budget.debtGDP, show: (v) => pct(v, 0), title: "Commonwealth gross debt, % of GDP", d: 0, minSpan: 5 },
 ];
 const IND = Object.fromEntries(INDICATORS.map((i) => [i.key, i]));
 
 export function startHub(oz) {
   const $ = (id) => document.getElementById(id);
-  const el = { top: $("topbar"), seats: $("seats"), drawer: $("drawer"), side: $("side"), bottom: $("bottombar"), welcome: $("welcome"), toast: $("hubToast") };
+  const el = { top: $("topbar"), seats: $("seats"), drawer: $("drawer"), side: $("side"), bottom: $("bottombar"), welcome: $("welcome"), toast: $("hubToast"), goal: $("goal"), overview: $("overview"), election: $("election"), decision: $("decision") };
+  OzUI.theme();
   const st = { game: null, playing: false, speed: 0, timer: null, drawer: null, side: null, lens: "off", menu: false, draftRate: null, draftFiscal: {}, dragging: false, lastNews: null };
   const lens = new Lens(oz);
   const strip = new MarketStrip($("markets"));
   const fx = createFx(oz);
   const sx = createShockUi({ st, game: () => st.game, oz, toast, renderAll: () => renderAll(), setPlaying: (on) => setPlaying(on), openSide: (v) => openSide(v), fx });
-  const setup = { difficulty: "standard", events: true };
+  const setup = { difficulty: "standard", events: true, mode: "campaign" };
+  const anyFrame = () => farm.isOpen || mountain.isOpen || station.isOpen;
+  const goalBar = createGoalBar(el.goal, { game: () => st.game, observing: () => !!st.observe });
+  // State of the Nation (hub/ui/overview.js). Each "go" runs after the overview has closed.
+  const flyTo = (id) => { const it = oz.markers.items.find((i) => i.site.id === id); if (it) oz.selectSite(it.site); else openSide({ type: "site", id }); };
+  // fly the map to a weather region ({ lon, lat, rLon, rLat } from window.ozWeatherSummary), framed to its size
+  const flyRegion = (r) => { if (r && Number.isFinite(r.lon) && Number.isFinite(r.lat)) sx.lookAt(r.lon, r.lat, Math.round(Math.max(650, Math.min(2400, Math.max(r.rLon || 3, r.rLat || 3) * 380)))); };
+  const overview = createOverview(el.overview, {
+    game: () => st.game, oz, observing: () => !!st.observe, frameOpen: () => anyFrame(),
+    go: {
+      site: flyTo,
+      play: (id) => { flyTo(id); (id === "kurrajong" ? farm : id === "station" ? station : mountain).open(); },
+      event: (e) => { sx.lookAt(e.lon, e.lat, 1500); openSide({ type: "event", key: e.key }); },
+      drawer: (seat) => openDrawer(seat), chart: (key) => openSide({ type: "chart", key }), news: () => openSide({ type: "news" }),
+      region: (r) => flyRegion(r),
+    },
+  });
+  // The radio ducks under anything that needs thought: a response card, election night, a rates or Budget decision.
+  const radio = mountRadio(h("div", { id: "radioHost" }));
+  function syncDuck() {
+    const g = st.game && gate();
+    radio.duck(!el.decision.hidden || !el.election.hidden || !!(g && !g.shock && st.drawer === g.seat));
+  }
+  new MutationObserver(syncDuck).observe(el.decision, { attributes: true, attributeFilter: ["hidden"] });
 
   // ------------------------------------------------------------------ helpers
   function toast(msg, ms = 3200) { el.toast.textContent = msg; el.toast.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => (el.toast.style.opacity = 0), ms); }
@@ -65,6 +93,7 @@ export function startHub(oz) {
     const r = st.game.step();
     if (r.blocked) {
       st.playing = false; clearTimeout(st.timer);
+      if (overview.isOpen) overview.close();
       if (r.blocked.shock) { sx.ask(); renderAll(); return false; }
       if (r.blocked.seat === "station") { toast("You are running Bullwaddy Station. Finish the month on the station, or come back to the map first."); renderAll(); return false; }
       if (r.blocked.seat === "farm") { toast("You are running Kurrajong Downs. Finish the month on the farm, or come back to the map first."); renderAll(); return false; }
@@ -77,6 +106,7 @@ export function startHub(oz) {
     afterStep(r);
     // stop at once if the next month needs a decision, so the player is asked before, not after, a pause
     const g = gate();
+    if (g && overview.isOpen) overview.close();   // a decision is asked on the map, not behind the overview
     if (g && g.shock) { if (st.playing) { st.resumeAfterDecision = true; st.playing = false; clearTimeout(st.timer); } sx.ask(); }
     else if (g && st.playing) { st.playing = false; clearTimeout(st.timer); openDrawer(g.seat); }
     renderAll();
@@ -90,6 +120,18 @@ export function startHub(oz) {
     sx.afterMonth(r);
     strip.play(st.game, st.playing ? SPEEDS[st.speed].ms : 1400);
     if (snap().monthInQuarter === 2 || farm.isOpen || station.isOpen) autosave();
+    electionCheck(true);
+  }
+  /** The campaign's election: the result is shown once, on the night. A save already past it just notes that it was held. */
+  function electionCheck(live) {
+    const g = st.game, s = g.goal();
+    if (s.mode !== "campaign" || !s.over || g.goalInfo.seen) return;
+    g.goalInfo.seen = true;
+    if (!live || s.date !== GOAL.election || anyFrame()) return;
+    const resume = st.playing; st.playing = false; clearTimeout(st.timer);
+    if (overview.isOpen) overview.close();
+    showElection(el.election, g, s, { onClose: () => { syncDuck(); autosave(); renderAll(); if (resume && !gate()) setPlaying(true); }, onNew: () => showWelcome(true) });
+    syncDuck();
   }
   const farm = createFarmScreen({
     game: () => st.game, toast,
@@ -114,21 +156,53 @@ export function startHub(oz) {
   }
 
   // ------------------------------------------------------------------ top bar
+  // The bar's frame is built once (the radio lives in it and must not be torn down); each render refills the date and the numbers.
+  const top = {
+    date: h("div", { class: "date" }), sub: h("div", { class: "sub" }), inds: h("div", { id: "inds" }),
+    menu: h("button", { id: "menuBtn", "aria-expanded": "false", onclick: () => { st.menu = !st.menu; renderMenu(); } }, "Menu"),
+    overview: h("button", { id: "overviewBtn", title: "State of the Nation: the whole country at a glance (O)", onclick: () => overview.toggle() }, h("span", null, "Overview"), h("small", null, "State of the Nation")),
+  };
+  // season + weather chip with the date (it takes the old "Summer · financial year" line's place, so the bar is no
+  // wider): the season, and the most newsworthy weather in the country right now.
+  // Hover (or focus) lists the top three regions; a click flies the map to the first, or to the one you pick.
+  top.wx = h("div", { id: "wx" });
+  let wxKey = "";
+  function renderWx() {
+    if (!st.game) return;
+    const s = snap(), season = OzUI.season(+s.date.slice(5));
+    let w = null; try { w = typeof window.ozWeatherSummary === "function" ? window.ozWeatherSummary() : null; } catch (e) { w = null; }
+    const regs = w && Array.isArray(w.regions) ? w.regions.filter((r) => r && r.name).slice(0, 3) : [], lead = regs[0];
+    const key = season.key + s.financialYear + "|" + (w ? w.headline : "") + "|" + regs.map((r) => r.id + r.regime).join(",");
+    if (key === wxKey) return; wxKey = key;
+    const label = lead ? `${season.name}. ${lead.label} ${lead.name ? "· " + lead.name : ""}. ${regs.length > 1 ? "Also: " + regs.slice(1).map((r) => `${r.label}, ${r.name}`).join("; ") + "." : ""}` : season.name;
+    put(clear(top.wx),
+      h("button", { id: "wxChip", "aria-label": label + (lead ? " Click to fly there." : ""), onclick: (e) => { e.currentTarget.blur(); if (lead) flyRegion(lead); else overview.open(); } },
+        h("span", { class: "si", "aria-hidden": "true" }, season.icon), h("span", { class: "sn", text: season.name }),
+        lead ? [h("i", { class: "sep", "aria-hidden": "true" }), h("span", { class: "wi", "aria-hidden": "true" }, lead.icon), h("span", { class: "wl", text: lead.label })] : null),
+      regs.length ? h("div", { id: "wxTip", role: "tooltip" },
+        h("div", { class: "k", text: `${season.name} · ${s.financialYear} financial year` }),
+        w.headline ? h("p", { text: w.headline }) : null,
+        regs.map((r) => h("button", { title: (r.note ? r.note + ". " : "") + "Click to fly there.", onclick: (e) => { e.currentTarget.blur(); flyRegion(r); } },
+          h("span", { class: "wi", "aria-hidden": "true" }, r.icon), h("span", { class: "rn", text: r.name }), h("span", { class: "rl", text: r.label }))),
+        h("div", { class: "hint", text: "Click a region to fly there. Overview has the full list." })) : null);
+  }
+  window.addEventListener("oz:weather", () => { try { renderWx(); } catch (e) { /* the chip is cosmetic */ } });
+  put(clear(el.top), h("div", { id: "brand" }, top.date, top.sub, top.wx), top.inds, h("div", { id: "tools" }, top.overview, radio.host, top.menu));
   function renderTop() {
     const s = snap();
-    const season = s.season[0].toUpperCase() + s.season.slice(1);
-    put(clear(el.top), 
-      h("div", { id: "brand" },
-        h("div", { class: "date", text: st.game.dateLabel }),
-        h("div", { class: "sub", text: `${season} · ${s.financialYear} financial year` })),
-      h("div", { id: "inds" }, INDICATORS.map((I) => {
-        const v = I.get(s), d = I.noDelta ? 0 : st.game.delta(I.key) * (I.scale || 1), dp = I.d ?? 1;
-        const moved = Math.abs(d) >= 0.5 * Math.pow(10, -dp);
-        return h("button", { class: "ind" + (I.minor ? " minor" : "") + (st.side?.type === "chart" && st.side.key === I.key ? " sel" : ""), title: I.title + ". Click for the chart.", onclick: () => openSide({ type: "chart", key: I.key }) },
-          h("span", { class: "k", text: I.label }),
-          h("span", { class: "v" }, I.show(v), moved ? h("span", { class: "d", text: (d > 0 ? "▲" : "▼") + Math.abs(d).toFixed(dp) }) : null));
-      })),
-      h("button", { id: "menuBtn", "aria-expanded": st.menu ? "true" : "false", onclick: () => { st.menu = !st.menu; renderMenu(); } }, "MENU"));
+    const season = OzUI.season(+s.date.slice(5));
+    const lamps = Object.fromEntries(scorecard(s).map((x) => [x.key, x.status]));
+    top.date.textContent = st.game.dateLabel;
+    top.sub.textContent = `${season.icon} ${season.name} · ${s.financialYear} financial year`;   // shown only until the chip has something to say
+    renderWx(); el.top.classList.toggle("has-wx", !!top.wx.firstChild);
+    top.menu.setAttribute("aria-expanded", st.menu ? "true" : "false");
+    put(clear(top.inds), INDICATORS.map((I) => {
+      const v = I.get(s), d = I.noDelta ? 0 : st.game.delta(I.key) * (I.scale || 1), dp = I.d ?? 1;
+      const moved = Math.abs(d) >= 0.5 * Math.pow(10, -dp), light = lamps[I.key] && lamps[I.key] !== "info" ? lamps[I.key] : null;
+      return h("button", { class: "ind" + (I.minor ? " minor" : "") + (st.side?.type === "chart" && st.side.key === I.key ? " sel" : ""), title: I.title + ". Click for the chart.", onclick: () => openSide({ type: "chart", key: I.key }) },
+        h("span", { class: "k" }, light ? h("i", { class: "lamp " + light, "aria-hidden": "true" }) : null, I.label),
+        h("span", { class: "v" }, I.show(v), moved ? h("span", { class: "d", text: (d > 0 ? "▲" : "▼") + Math.abs(d).toFixed(dp) }) : null));
+    }));
     renderMenu();
   }
   function renderMenu() {
@@ -137,6 +211,7 @@ export function startHub(oz) {
     const item = (label, fn) => h("button", { onclick: () => { st.menu = false; renderMenu(); fn(); } }, label);
     put(document.body, h("div", { id: "menu", class: "hub" },
       item("New game", () => showWelcome(true)),
+      item("State of the Nation", () => overview.open()),
       item("Save to a file", saveFile),
       item("Load from a file", loadFile),
       item(st.observe ? "Leave Observe mode" : "Observe mode", () => { sx.setObserve(!st.observe); renderAll(); if (st.observe) setPlaying(true); }),
@@ -168,8 +243,8 @@ export function startHub(oz) {
   const balanceWords = (b) => (Math.abs(b) < 0.05 ? "in balance" : `${b < 0 ? "deficit" : "surplus"} ${pct(Math.abs(b))} of GDP`);
 
   // ------------------------------------------------------------------ drawers
-  function openDrawer(id) { st.drawer = id; renderSeats(); renderDrawer(); }
-  function closeDrawer() { st.drawer = null; renderSeats(); renderDrawer(); }
+  function openDrawer(id) { st.drawer = id; renderSeats(); renderDrawer(); syncDuck(); }
+  function closeDrawer() { st.drawer = null; renderSeats(); renderDrawer(); syncDuck(); }
   function renderDrawer() {
     el.drawer.hidden = !st.drawer;
     if (!st.drawer) return;
@@ -360,28 +435,47 @@ export function startHub(oz) {
   function decideOrPlay() { const g = gate(); if (g && g.shock) sx.ask(); else if (g) openDrawer(g.seat); else setPlaying(!st.playing); }
 
   // ------------------------------------------------------------------ welcome and saves
+  // The title screen: the Commonwealth painting drifting behind the title, with the choices on a card below.
+  // The painting and the title are built once; only the card is redrawn when a setting is flipped.
+  let welcomeCard = null, mapRest = 0;
+  function closeWelcome() { el.welcome.hidden = true; clearTimeout(mapRest); if (!anyFrame() && !overview.isOpen) oz.paused = false; }
   function showWelcome(canCancel) {
     setPlaying(false);
-    const start = (seats, observe) => { newGame({ seats, difficulty: setup.difficulty, events: setup.events }); el.welcome.hidden = true; sx.setObserve(!!observe); renderAll(); if (observe) setPlaying(true); };
+    if (overview.isOpen) overview.close();
+    const start = (seats, observe) => { newGame({ seats, difficulty: setup.difficulty, events: setup.events, mode: setup.mode }); closeWelcome(); sx.setObserve(!!observe); renderAll(); goalBar.pulse(); if (observe) setPlaying(true); };
     const seg = (label, opts, cur, set) => h("div", { class: "row" }, h("span", { class: "small", text: label }), h("div", { class: "seg" }, opts.map(([k, t, tip]) => h("button", { class: k === cur ? "on" : "", title: tip || "", onclick: () => { set(k); showWelcome(canCancel); } }, t))));
     const choice = (t, s, seats, observe) => h("button", { onclick: () => start(seats, observe) }, h("span", { class: "t", text: t }), h("span", { class: "s", text: s }));
-    put(clear(el.welcome), h("div", { class: "card", role: "dialog", "aria-label": "Start a game" },
-      h("h1", { text: "OzBot" }),
-      h("p", { text: "Australia, January 2027. The cash rate is 4.85%, inflation is close to 4% and unemployment is 4.8%. Choose your seat. You can swap seats at any time." }),
+    const mode = (k, icon, t, s) => h("button", { class: setup.mode === k ? "on" : "", "aria-pressed": String(setup.mode === k), onclick: () => { setup.mode = k; showWelcome(canCancel); } }, h("span", { class: "mi", "aria-hidden": "true" }, icon), h("span", { class: "t", text: t }), h("span", { class: "s", text: s }));
+    if (!welcomeCard) {
+      welcomeCard = h("div", { class: "card", role: "dialog", "aria-label": "Start a game" });
+      put(clear(el.welcome), h("div", { class: "title-art", "aria-hidden": "true" }), h("div", { class: "title-shade", "aria-hidden": "true" }),
+        h("div", { class: "title-head" }, h("div", { class: "tk", text: "The Commonwealth of Australia" }), h("h1", { text: "OzBot" }), h("p", { class: "tag", text: "Steer the economy. Back the businesses. Weather the storms." })),
+        welcomeCard);
+    }
+    put(clear(welcomeCard),
+      h("div", { class: "modes", role: "group", "aria-label": "Kind of game" },
+        mode("campaign", "🗳", "Campaign", `Your goal: deliver ${GOAL.need} good months before the May 2030 election.`),
+        mode("sandbox", "🧭", "Sandbox", "No finish line. Experiment, set off events, and chase your longest run of good months.")),
+      h("p", { text: "Australia, January 2027. The cash rate is 4.85%, inflation is close to 4% and unemployment is 4.8%. A good month has inflation at 2 to 3%, unemployment at 5% or lower and debt under 45% of GDP. Choose your seat. You can swap seats at any time." }),
       h("div", { class: "choices" },
         choice("Reserve Bank Governor", "Set the cash rate at eight meetings a year. An autopilot Treasurer runs the Budget.", { rba: "player", treasurer: "auto" }),
         choice("Treasurer", "Bring down the Budget each May and act in emergencies. An autopilot Board sets rates.", { rba: "auto", treasurer: "player" }),
         choice("Both seats", "Run rates and the Budget together.", { rba: "player", treasurer: "player" }),
         choice("Observe", "Everything on autopilot. Watch the country run, with each event explained as it happens.", { rba: "auto", treasurer: "auto" }, true)),
-      h("div", { class: "setup" },
-        seg("Random events", [[true, "On", "Fires, floods, booms and busts arrive on their own"], [false, "Off", "A quiet world. You can still set events off by hand."]], setup.events, (v) => (setup.events = v)),
-        seg("How rough", Object.entries(DIFFICULTY).map(([k, v]) => [k, v.label, v.note]), setup.difficulty, (v) => (setup.difficulty = v))),
-      canCancel ? h("div", { class: "row", style: "margin-top:14px" }, h("button", { onclick: () => (el.welcome.hidden = true) }, "Back to my game")) : null));
-    el.welcome.hidden = false;
+      h("div", { class: "wl-foot" },
+        h("div", { class: "setup" },
+          seg("Random events", [[true, "On", "Fires, floods, booms and busts arrive on their own"], [false, "Off", "A quiet world. You can still set events off by hand."]], setup.events, (v) => (setup.events = v)),
+          seg("How rough", Object.entries(DIFFICULTY).map(([k, v]) => [k, v.label, v.note]), setup.difficulty, (v) => (setup.difficulty = v))),
+        canCancel ? h("button", { class: "primary", id: "welcomeBack", onclick: closeWelcome }, "Continue my game") : null));
+    if (el.welcome.hidden) {
+      el.welcome.hidden = false;
+      // the map need not draw behind the painting; give it a few seconds first so its first frames are done before the game starts
+      clearTimeout(mapRest); mapRest = setTimeout(() => { if (!el.welcome.hidden) oz.paused = true; }, canCancel ? 600 : 5000);
+    }
   }
   function newGame(opts) {
     const seed = opts.seed ?? (Date.now() % 1000000);
-    adopt(new HubGame({ seed, seats: opts.seats, difficulty: opts.difficulty, events: opts.events }));
+    adopt(new HubGame({ seed, seats: opts.seats, difficulty: opts.difficulty, events: opts.events, mode: opts.mode }));
     autosave();
   }
   function adopt(game) {
@@ -392,6 +486,7 @@ export function startHub(oz) {
     if (station.isOpen) station.close();
     Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
+    el.election.hidden = true; electionCheck(false);
     strip.reset(game);
     onMonth(); sx.reset(); renderAll();
     const g = gate(); if (g && g.shock) sx.ask(); else if (g) openDrawer(g.seat);
@@ -410,7 +505,7 @@ export function startHub(oz) {
     inp.click();
   }
 
-  function renderAll() { renderTop(); renderSeats(); if (!st.dragging) renderDrawer(); renderSide(); renderBottom(); }
+  function renderAll() { renderTop(); renderSeats(); if (!st.dragging) renderDrawer(); renderSide(); renderBottom(); goalBar.update(); overview.refresh(); syncDuck(); }
 
   // ------------------------------------------------------------------ keys
   let px = null, py = null;
@@ -429,6 +524,10 @@ export function startHub(oz) {
     // the map prototype's own H (hide panels) and T (free-running clock) keys do not apply inside the hub
     if (k === "h" || k === "t") { e.stopPropagation(); return; }
     if (typing || !st.game || !el.welcome.hidden || farm.isOpen || mountain.isOpen || station.isOpen) return;
+    if (!el.election.hidden) return;              // election night keeps the keys until it is dismissed
+    // O opens and closes State of the Nation (no map or camera control uses O)
+    if (k === "o" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) { e.preventDefault(); overview.toggle(); return; }
+    if (e.key === "Escape" && overview.isOpen) { overview.close(); return; }
     // Enter plays the month; Space clicks whatever is under the pointer (the same on every map in OzBot, hub/nav/oz-nav.js)
     if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLAnchorElement)) { e.preventDefault(); decideOrPlay(); }
     if (e.key === " " && !(e.target instanceof HTMLButtonElement) && !e.repeat) { e.preventDefault(); spaceClick(); }
@@ -450,5 +549,5 @@ export function startHub(oz) {
     (err) => { console.warn(err); st.engineFailed = true; if (st.game) { st.game.mountainFailed = true; if (st.side?.type === "site") renderSide(); } });
 
   // for tests and the console
-  window.hub = { st, strip, farm, mountain, station, fx, sx, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { st, strip, farm, mountain, station, fx, sx, overview, goalBar, radio, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }
