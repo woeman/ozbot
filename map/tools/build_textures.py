@@ -21,12 +21,12 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "textures")
 SIZE = 256
 # name, source file, hue kept (0 = grey grain only, 1 = the photo's full colour variation), contrast
 LAYERS = [
-    ("red-dirt",       "materials/red-dirt",             0.5, 1.25),   # 0  desert sand plains
+    ("red-dirt",       "materials/red-dirt",             0.5, 1.5),   # 0  desert sand plains
     ("gibber-gravel",  "materials/gibber-gravel",        0.6, 0.85),   # 1  stony gibber plains
     ("cracked-clay",   "materials/cracked-clay",         0.5, 1.0),    # 2  claypans, salt lakes, drought-cracked ground
     ("banded-ironstone", "materials/banded-ironstone",   0.6, 0.55),   # 3  Pilbara ranges (strata)
     ("sandstone",      "materials/sandstone",            0.5, 0.8),    # 4  escarpments (strata)
-    ("leaf-litter",    "materials/leaf-litter",          0.5, 0.5),   # 5  dry eucalypt forest floor
+    ("leaf-litter",    "materials/leaf-litter",          0.5, 0.42),   # 5  dry eucalypt forest floor
     ("forest-floor",   "ground/eucalyptus_forest_floor", 0.6, 1.2),    # 6  wet forest, rainforest
     ("alpine-grass",   "ground/summer_alpine_grass",     0.7, 1.2),    # 7  high plains
     ("granite-scree",  "ground/weathered_granite_scree", 0.6, 1.1),    # 8  alpine rock, tors

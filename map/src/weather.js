@@ -313,12 +313,12 @@ export class Weather {
           if (uWOn > 0.5) {
             vec4 wcl = wClim(vWP.xz);
             if (wcl.g > 0.06 && uWRain > 0.0) {   // --- polish --- rain falling under the storm cells: a streaky blue-grey veil on the ground
-              float rn = smoothstep(0.25, 0.8, wCloudD(vWP.xz)) * smoothstep(0.06, 0.4, wcl.g) * uWRain;
+              float rn = smoothstep(0.08, 0.6, wCloudD(vWP.xz)) * smoothstep(0.06, 0.35, wcl.g) * uWRain;
               if (rn > 0.01) {
                 float rs = 0.6 + uWCamDist * 0.012;
                 vec2 rq = vec2(vWP.x - vWP.z, vWP.x + vWP.z);
                 float streak = texture2D(uWNoise, vec2(rq.x / (rs * 6.0), rq.y / (rs * 90.0) - uWTime * 0.25)).r;
-                gl_FragColor.rgb = mix(gl_FragColor.rgb, uWMistCol * vec3(0.5, 0.58, 0.7), clamp(rn * (0.2 + 0.34 * streak), 0.0, 0.6));
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, uWMistCol * vec3(0.5, 0.58, 0.7), clamp(rn * (0.24 + 0.4 * streak), 0.0, 0.62));
               }
             }
             if (uWDust > 0.0 && wcl.b > 0.004) {
@@ -499,7 +499,7 @@ export class Weather {
         float h = clamp((P.y - vBase) / (vR * (1.0 + 2.0 * storm)), 0.0, 1.0);
         vec3 alb = vec3(0.93, 0.93, 0.95) * (0.96 + 0.08 * fract(vSeed * 17.3 + vCW.y * 0.37));
         alb = mix(alb, vec3(0.6, 0.64, 0.74), storm * (1.0 - smoothstep(0.0, 0.3, h)) * 0.85);
-        alb = mix(alb, vec3(0.62, 0.66, 0.76), storm * 0.5 * (1.0 - smoothstep(0.5, 1.0, h)));   // --- polish --- storm cells are bruised grey below their white tops
+        alb = mix(alb, vec3(0.55, 0.59, 0.71), min(1.0, storm * 1.2) * 0.62 * (1.0 - 0.55 * smoothstep(0.55, 1.0, h)));   // --- polish --- storm cells are bruised grey below their white tops
         if (kind > 1.5) alb = vec3(0.56, 0.52, 0.5);
         float ndl = dot(n, uSunDir);
         float diff = smoothstep(-0.35, 1.0, ndl);

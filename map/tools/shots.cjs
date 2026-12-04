@@ -22,6 +22,8 @@ const SHOTS = {
   "close-beach-coast": [2, 13.0, 153.3, -28.2, 70, 0, 0, {}],
   "monsoon-top-end": [1.5, 15.5, 132.6, -13.6, 900, 0, 0, { enso: -1 }],
   "monsoon-storm-close": [1.5, 15.5, 132.4, -14.2, 380, 0, 0.4, { enso: -1 }],
+  "monsoon-rain-ground": [1.5, 15.5, 131.6, -13.4, 230, 0, 0, { enso: -1 }],
+  "flood-northern-rivers": [3, 14.0, 152.6, -28.4, 420, 0, 0, { enso: -1, shocks: [{ type: "flood", lon: 153.0, lat: -28.6, radiusKm: 180, intensity: 1, stage: "active", label: "Northern Rivers flood" }] }],
   "heatwave-victoria": [1, 15.0, 144.6, -36.8, 650, 0, 0, { enso: 1 }],
   "dust-elnino-centre": [11, 15.0, 134.0, -26.0, 1500, 0, 0, { enso: 1 }],
   "east-winter-fronts": [7, 13.0, 146.0, -36.0, 1900, 0, 0, {}],

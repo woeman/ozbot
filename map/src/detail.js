@@ -53,7 +53,7 @@ export const DETAIL_GLSL = /* glsl */`
     float arid = smoothstep(0.25, 0.75, vDesert);
     float wAlp = smoothstep(0.3, 0.7, vTex.y), wClay = smoothstep(0.3, 0.7, vTex.z);
     float wIron = vTex.w * (0.3 + 0.7 * max(rug, steep)) * (1.0 - wClay);
-    float wSst = smoothstep(0.25, 0.6, rug * (0.3 + 0.7 * steep) * (0.45 + 0.55 * arid)) * (1.0 - wAlp) * (1.0 - vTex.w) * (1.0 - wClay);
+    float wSst = smoothstep(0.3, 0.7, steep * 0.75 + rug * 0.55 * arid) * (1.0 - wAlp) * (1.0 - vTex.w) * (1.0 - wClay);   // cliffs anywhere, rugged ground in the arid zone
     float rest = (1.0 - wSst) * (1.0 - wIron) * (1.0 - wClay) * (1.0 - dBeach);
     float gib = smoothstep(0.47, 0.55, patN);
     float wDirt = arid * (1.0 - gib) * rest * (1.0 - wAlp), wGib = arid * gib * rest * (1.0 - wAlp);
@@ -68,24 +68,24 @@ export const DETAIL_GLSL = /* glsl */`
     float wBeach = dBeach, wShore = dShore * (1.0 - dBeach);
     wClay *= 1.0 - dBeach;
     vec3 dAcc = vec3(0.0); float dW = 0.0;
-    if (wDirt > 0.12)   { dAcc += detTap(0.0, P, gx, gy, 7.0) * wDirt; dW += wDirt; }
-    if (wGib > 0.12)    { dAcc += detTapR(1.0, P, gx, gy, 5.5) * wGib; dW += wGib; }
-    if (wClay > 0.12)   { dAcc += detTap(2.0, P, gx, gy, 8.0) * wClay; dW += wClay; }
+    if (wDirt > 0.12)   { dAcc += detTap(0.0, P, gx, gy, 5.0) * wDirt; dW += wDirt; }
+    if (wGib > 0.12)    { dAcc += detTapR(1.0, P, gx, gy, 4.0) * wGib; dW += wGib; }
+    if (wClay > 0.12)   { dAcc += detTap(2.0, P, gx, gy, 6.5) * wClay; dW += wClay; }
     if (wIron > 0.12)   { dAcc += detStrata(3.0, dP, dPx, dPy, 11.0) * wIron; dW += wIron; }
     if (wSst > 0.12)    { dAcc += detStrata(4.0, dP, dPx, dPy, 7.0) * wSst; dW += wSst; }
-    if (wLeaf > 0.12)   { dAcc += detTap(5.0, P, gx, gy, 5.5) * wLeaf; dW += wLeaf; }
-    if (wFloor > 0.12)  { dAcc += detTapR(6.0, P, gx, gy, 6.5) * wFloor; dW += wFloor; }
-    if (wAGrass > 0.12) { dAcc += detTap(7.0, P, gx, gy, 6.0) * wAGrass; dW += wAGrass; }
-    if (wScree > 0.12)  { dAcc += detTapR(8.0, P, gx, gy, 6.5) * wScree; dW += wScree; }
+    if (wLeaf > 0.12)   { dAcc += detTap(5.0, P, gx, gy, 2.6) * wLeaf; dW += wLeaf; }
+    if (wFloor > 0.12)  { dAcc += detTapR(6.0, P, gx, gy, 3.6) * wFloor; dW += wFloor; }
+    if (wAGrass > 0.12) { dAcc += detTap(7.0, P, gx, gy, 4.0) * wAGrass; dW += wAGrass; }
+    if (wScree > 0.12)  { dAcc += detTapR(8.0, P, gx, gy, 5.0) * wScree; dW += wScree; }
     if (fm > 0.12) {
       // turned with the paddock (R is the paddock grid's rotation) and shifted per paddock, so rows follow the fences
       vec2 fp = R * vWP.xz + h * 13.7, fx2 = R * gx, fy2 = R * gy;
-      if (wPast > 0.12) { dAcc += detTap(9.0, fp, fx2, fy2, 5.0) * wPast; dW += wPast; }
+      if (wPast > 0.12) { dAcc += detTap(9.0, fp, fx2, fy2, 3.5) * wPast; dW += wPast; }
       if (wStub > 0.12) { dAcc += detTap(10.0, fp, fx2, fy2, 4.0) * wStub; dW += wStub; }
-      if (wSoil > 0.12) { dAcc += detTap(11.0, fp, fx2, fy2, 5.0) * wSoil; dW += wSoil; }
+      if (wSoil > 0.12) { dAcc += detTap(11.0, fp, fx2, fy2, 3.5) * wSoil; dW += wSoil; }
     }
-    if (wShore > 0.12)  { dAcc += detTap(12.0, P, gx, gy, 6.0) * wShore; dW += wShore; }
-    if (wBeach > 0.12)  { dAcc += detTapR(13.0, P, gx, gy, 5.0) * wBeach; dW += wBeach; }
+    if (wShore > 0.12)  { dAcc += detTap(12.0, P, gx, gy, 4.0) * wShore; dW += wShore; }
+    if (wBeach > 0.12)  { dAcc += detTapR(13.0, P, gx, gy, 3.5) * wBeach; dW += wBeach; }
     if (dW > 0.12) {
       vec3 d = dAcc / dW * 2.0;                                                      // 1 = no change
       d *= 1.0 + (dampN - 0.5) * 0.22 + (patN - 0.5) * 0.14;                         // broad light and dark drifts over the grain
