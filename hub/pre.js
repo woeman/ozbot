@@ -28,6 +28,10 @@ if (typeof window !== "undefined") {
   const S = window.OZ_SETTINGS;
   if (S) {
     S.startPreset = S.presets.D ? "D" : S.startPreset;
+    // The map restyles the page from its visual option (--panel, --edge, --accent, --ink). Inside the hub every
+    // option wears the shared OzBot look instead (hub/theme/oz-ui.js, hub/hub.css): teal panels, gold edges.
+    const HUB_UI = { panel: "rgba(17, 31, 30, 0.95)", edge: "rgba(214, 178, 98, 0.42)", accent: "#d6b262", ink: "#f4ead2" };
+    for (const p of [S.defaults, ...Object.values(S.presets || {})]) if (p && p.ui) Object.assign(p.ui, HUB_UI);
     S.defaults.lighting.autoTime = false; // the hub's calendar drives the season
   }
 }
