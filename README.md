@@ -14,7 +14,7 @@ The other four businesses are on the map but not yet playable.
 Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no server and no install.
 
 - Choose a seat: Reserve Bank Governor, Treasurer, both, or Observe (both on autopilot).
-- **Play** runs one month at a time (Space pauses). The clock stops when your seat owes a decision:
+- **Play** runs one month at a time (Enter plays and pauses; Space clicks whatever is under the pointer). The clock stops when your seat owes a decision:
   the Governor before each of the eight Board meetings a year, the Treasurer before the May Budget.
 - Click a number on the top bar for its chart, the news line for the full news, and a map marker for
   what that business faces this month.

@@ -23,6 +23,6 @@ What the hub relies on, and nothing else:
 The map is the one copy the hub does edit, in two places, for the OzBot camera controls (the same on every map in
 the game, see `hub/nav/oz-nav.js`). Re-apply them if a sync brings the old versions back:
 
-- `src/camera.js` `update()`: WASD move; left/right arrows turn (with Q/E); up arrow tilts toward the horizon and
-  down arrow looks straight down (with F/R). The arrows no longer move the map.
+- `src/camera.js` `update()`: WASD move; J/L turn (with Q/E and the left/right arrows); I tilts toward the horizon and
+  K looks straight down (with F/R and the up/down arrows). The arrows no longer move the map.
 - Draw-cost changes for smooth play on laptops: see the notes marked `OzBot perf` in `src/`.
