@@ -114,7 +114,7 @@ export function seatGoals(history, snap, opts = {}) {
   return {
     rba: { who: "Reserve Bank", seat: "Governor", goal: "Hold inflation inside the 2 to 3% band, and keep as many people in work as that allows (the Bank's charter is stable prices and full employment)", ok: c.inflation,
       now: `Inflation ${c.cpi.toFixed(1)}%, ${c.inflation ? "in the band" : c.cpi > 3 ? "above the band" : "below the band"}`, record: `In the band ${of("inflation")}`, value: n ? count("inflation") / n : 0 },
-    treasurer: { who: "Treasury", seat: "Treasurer", goal: `Use the Budget to back jobs (unemployment at ${GOAL.maxUnemployment}% or lower) and keep debt at ${GOAL.maxDebt}% of GDP or less`, ok: c.jobs && c.debt,
+    treasurer: { who: "Treasury", seat: "Treasurer", goal: "Keep unemployment at 5% or lower, with debt under 45% of GDP", ok: c.jobs && c.debt,
       now: `Unemployment ${c.unemployment.toFixed(1)}%, debt ${c.debtGDP}% of GDP`, record: `Both on target ${n ? `${rows.filter((r) => { const k = monthCheck(r); return k.jobs && k.debt; }).length} of ${plural(n, "month")}` : "no months played yet"}`,
       value: n ? rows.filter((r) => { const k = monthCheck(r); return k.jobs && k.debt; }).length / n : 0 },
   };

@@ -6,6 +6,8 @@ import { toXZ } from "../../map/src/geo.js";
 import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths, srcLabel } from "./dom.js";
 import { drawChart } from "./chart.js";
 import { Lens, LENSES } from "./lens.js";
+import { packageOf, packageLine, packageWarning, watchList, dollars } from "../budget.js";
+import { glossLine } from "../glossary.js";
 import { farmPanel, createFarmScreen } from "../farm/screen.js";
 import { mountainPanel, createMountainScreen } from "../mountain/screen.js";
 import { loadMountainEngine } from "../mountain/load.js";
@@ -18,8 +20,6 @@ import { OzUI } from "../theme/oz-ui.js";
 import { GOAL, scorecard } from "../goal.js";
 import { createGoalBar, mountRadio, showElection } from "./chrome.js";
 import { createOverview } from "./overview.js";
-import { packageOf, packageLine, packageWarning, watchList, dollars } from "../budget.js";
-import { glossLine } from "../glossary.js";
 
 const SAVE_KEY = "ozbot.hub.autosave.v1";
 const SPEEDS = [{ label: "1×", ms: 3000 }, { label: "2×", ms: 1200 }, { label: "4×", ms: 400 }];
