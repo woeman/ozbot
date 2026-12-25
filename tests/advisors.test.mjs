@@ -29,7 +29,9 @@ test("every briefing names a real adviser, a mood they can play, and has plain t
     }
     play(g, 1);
   }
-  assert.ok(seen.size >= 12, `only ${seen.size} kinds of briefing in 30 eventful months`);
+  // 10, not 12: since balance pass 2 the game opens with expectations near actual inflation, so the
+  // "expectations have slipped" and "money is still cheap" briefings no longer fire in a normal opening
+  assert.ok(seen.size >= 10, `only ${seen.size} kinds of briefing in 30 eventful months`);
 });
 
 test("a decision owed comes first, from the adviser whose desk it is", () => {

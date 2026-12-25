@@ -600,14 +600,14 @@ export const DROUGHT = {
  */
 const SYD = { lon: 151.21, lat: -33.87 }, PIL = { lon: 118.2, lat: -22.3 }, NTH = { lon: 121, lat: -8.5 }, GLAD = { lon: 151.25, lat: -23.85 }, KAL = { lon: 121.47, lat: -30.75 }, MEL = { lon: 144.96, lat: -37.81 }, CNS = { lon: 145.77, lat: -16.92 }, ADL = { lon: 138.6, lat: -34.93 };
 export const ENGINE_OTHERS = {
-  global_recession: { tone: "bad", rate: 0.7, meter: { leverage: -0.2 } }, us_slowdown: { tone: "bad" },
+  global_recession: { tone: "bad", rate: 0.7, mag: 0.75, meter: { leverage: -0.2 } }, us_slowdown: { tone: "bad" },
   china_stimulus: { tone: "good", place: PIL, from: NTH }, china_property_slump: { tone: "bad", rate: 0.7, place: PIL, from: NTH, meter: { capacity: 0.15 } },
   commodity_supercycle: { tone: "good", place: PIL, meter: { capacity: 0.5 } }, trade_war: { tone: "bad", meter: { tension: 0.25 } },
   asia_boom: { tone: "good", from: NTH }, india_trade_deal: { tone: "good", from: { lon: 108, lat: -14 } },
   eurozone_crisis: { tone: "bad", meter: { leverage: 0.1 } }, emerging_crisis: { tone: "bad", meter: { leverage: 0.1 } },
-  world_rates_up: { tone: "bad" }, world_inflation: { tone: "bad" }, oil_shock: { tone: "bad" }, energy_crisis: { tone: "bad", rate: 0.4 },
+  world_rates_up: { tone: "bad" }, world_inflation: { tone: "bad", mag: 0.6 }, oil_shock: { tone: "bad", mag: 0.45 }, energy_crisis: { tone: "bad", rate: 0.4, mag: 0.3 },
   shipping_disruption: { tone: "bad" }, supply_chain_fragmentation: { tone: "bad" },
-  lng_boom: { tone: "good", place: GLAD }, lithium_boom: { tone: "good", place: PIL }, gold_rally: { tone: "good", place: KAL },
+  lng_boom: { tone: "good", place: GLAD, item: { lng: 25 } }, lithium_boom: { tone: "good", place: PIL, item: { lithium: 40 } }, gold_rally: { tone: "good", place: KAL, item: { gold: 25 } },
   iron_ore_supply: { tone: "bad", place: PIL, meter: { capacity: 0.3 } }, insurance_retreat: { tone: "bad" },
   confidence_collapse: { tone: "bad" }, business_optimism: { tone: "good", place: SYD }, wealth_boom: { tone: "good", place: SYD, meter: { leverage: 0.12 } },
   share_crash: { tone: "bad", place: SYD, meter: { leverage: 0.08 } }, student_exodus: { tone: "bad", place: MEL }, tourism_surge: { tone: "good", place: CNS },
