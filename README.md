@@ -86,6 +86,8 @@ Still rough, in order of how much it matters for teaching:
    point of unemployment. The Reserve Bank's own model says 0.5 to 0.8% and 0.3 to 0.4 points. The direction
    and timing are right; the size is about three times too big. Fixing it properly means changing the
    engine's household and housing modules.
+   The campaign goal's jobs test is 5.5% (it was 5.0%, exactly where unemployment settles while inflation is
+   being brought down, so a Treasurer who changed nothing was returned in 3 games of 16; now 13).
 2. **Extreme play runs away.** Maximum spending at a 0.1% cash rate gives 30% inflation; maximum cuts at 10%
    gives 17% unemployment. Nothing stops it or ends the game.
 3. **Trend growth is 2% a year**, where Australia averaged 3.2%, so the same size of shock is more likely

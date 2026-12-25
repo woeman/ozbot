@@ -1,23 +1,26 @@
 // The goal and the scorecard: one obvious thing to aim for, scored from the economy's own monthly history.
 // Pure and DOM-free (node tests in tests/goal.test.mjs). The screen (hub/ui/) only reads from here.
 //
-// The numbers (chosen 2026-12-04, from 20 seeded runs of the autopilot with random events on):
-//   a "good month"  = inflation inside the Reserve Bank's 2 to 3% band, unemployment at 5.0% or lower, and
+// The numbers (set 2026-12-04, jobs test and landslide moved 2026-12-25 after balance pass 2 and a playtest):
+//   a "good month"  = inflation inside the Reserve Bank's 2 to 3% band, unemployment at 5.5% or lower, and
 //                     Commonwealth debt at or under 45% of GDP, all as the top bar shows them (one decimal).
 //   the campaign    = January 2027 to the election in May 2030 (40 months). Deliver 12 good months to be returned;
-//                     20 is a landslide. Measured over 16 seeded runs with random events on: the nine autopilot
-//                     pairings reach 12 in 4 to 9 runs of 16 (best is a dovish Board with a cautious Treasurer,
-//                     median 16; the default pairing's median is 11). So it is about an even bet for sensible play,
-//                     and a few unlucky worlds (a pandemic, a financial crisis) are close to unwinnable.
+//                     24 is a landslide. The jobs test was 5.0%, which is where unemployment settles while
+//                     inflation is being brought down (median 5.04% over 16 autopilot games, 10th to 90th
+//                     percentile 4.7 to 5.4), so the result turned on a 0.1 point margin nobody could see: a
+//                     Treasurer who changed nothing was returned in 3 games of 16, and a playtester scored 0.
+//                     At 5.5% sensible play is returned in 13 or 14 games of 16 (autopilot median 21 good months,
+//                     a do-nothing Treasurer 20) and a landslide in about 6 of 16. Bad luck or bad play still loses.
 //                     Inflation starts near 4% and the easy way to wring it out costs jobs: that is the puzzle.
 //                     Debt starts at 35% and only threatens 45% if you spend hard, so it is a guard rail.
 //   the sandbox     = no finish line: keep a run of good months going, and beat your longest run.
-export const GOAL = { band: [2, 3], maxUnemployment: 5, maxDebt: 45, need: 12, landslide: 20, start: "2027-01", election: "2030-05", run: 12 };
+export const GOAL = { band: [2, 3], maxUnemployment: 5.5, maxDebt: 45, need: 12, landslide: 24, start: "2027-01", election: "2030-05", run: 12 };
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const ym = (d) => +d.slice(0, 4) * 12 + (+d.slice(5, 7) - 1);
 /** Whole months from date a to date b ("2027-01" style); negative when b is earlier. */
 export const monthsBetween = (a, b) => ym(b) - ym(a);
+const JOBS = () => `${GOAL.maxUnemployment}% or lower`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** One month against the three tests. row: a history row or { cpi, unemployment, debtGDP }. */
@@ -32,7 +35,7 @@ export function targets(row) {
   const c = monthCheck(row);
   return [
     { key: "inflation", label: "Inflation", value: c.cpi.toFixed(1) + "%", target: "2 to 3%", ok: c.inflation, word: c.inflation ? "in the band" : c.cpi > GOAL.band[1] ? "above the band" : "below the band" },
-    { key: "jobs", label: "Unemployment", value: c.unemployment.toFixed(1) + "%", target: "5% or lower", ok: c.jobs, word: c.jobs ? "on target" : "too high" },
+    { key: "jobs", label: "Unemployment", value: c.unemployment.toFixed(1) + "%", target: JOBS(), ok: c.jobs, word: c.jobs ? "on target" : "too high" },
     { key: "debt", label: "Debt", value: c.debtGDP + "% of GDP", target: "45% or lower", ok: c.debt, word: c.debt ? "under the limit" : "over the limit" },
   ];
 }
@@ -60,7 +63,7 @@ export function goalState(history, opts = {}) {
     return { ...out, need: GOAL.run, monthsLeft: null, over: false, result: null, value,
       status: streak >= GOAL.run ? "won" : nowGood ? "ok" : "warn",
       kicker: "Sandbox goal", title: "Keep the good months rolling",
-      why: `A good month has inflation inside the Reserve Bank's 2 to 3% band, unemployment at 5% or lower and government debt at or under 45% of GDP. There is no finish line here: build the longest run you can, and try a year without a miss.`,
+      why: `A good month has inflation inside the Reserve Bank's 2 to 3% band, unemployment at ${JOBS()} and government debt at or under 45% of GDP. There is no finish line here: build the longest run you can, and try a year without a miss.`,
       label: streak ? `Run of ${plural(streak, "good month")} · best ${best}` : best ? `Run broken · best ${plural(best, "month")}` : rows.length ? "No good months yet" : "The run starts next month",
       note: nowGood ? "This month is a good month." : off ? `Not a good month: ${off}.` : "" };
   }
@@ -85,7 +88,7 @@ export function goalState(history, opts = {}) {
   }
   return { ...out, need, total, monthsLeft, over, result, value, status, label, note,
     kicker: "Campaign goal", title: `Deliver ${need} good months before the May 2030 election`,
-    why: `A good month has inflation inside the Reserve Bank's 2 to 3% band, unemployment at 5% or lower and government debt at or under 45% of GDP. Inflation starts near 4%, so the first job is to bring it down without throwing people out of work. ${GOAL.landslide} good months wins a landslide.` };
+    why: `A good month has inflation inside the Reserve Bank's 2 to 3% band, unemployment at ${JOBS()} and government debt at or under 45% of GDP. Inflation starts near 4%, so the first job is to bring it down without throwing people out of work. ${GOAL.landslide} good months wins a landslide.` };
 }
 
 /** What each seat is answerable for, and how it is going since the goal began. */
@@ -97,7 +100,7 @@ export function seatGoals(history, snap, opts = {}) {
   return {
     rba: { who: "Reserve Bank", seat: "Governor", goal: "Hold inflation inside the 2 to 3% band", ok: c.inflation,
       now: `Inflation ${c.cpi.toFixed(1)}%, ${c.inflation ? "in the band" : c.cpi > 3 ? "above the band" : "below the band"}`, record: `In the band ${of("inflation")}`, value: n ? count("inflation") / n : 0 },
-    treasurer: { who: "Treasury", seat: "Treasurer", goal: "Keep unemployment at 5% or lower, with debt under 45% of GDP", ok: c.jobs && c.debt,
+    treasurer: { who: "Treasury", seat: "Treasurer", goal: `Keep unemployment at ${JOBS()}, with debt under 45% of GDP`, ok: c.jobs && c.debt,
       now: `Unemployment ${c.unemployment.toFixed(1)}%, debt ${c.debtGDP}% of GDP`, record: `Both on target ${n ? `${rows.filter((r) => { const k = monthCheck(r); return k.jobs && k.debt; }).length} of ${plural(n, "month")}` : "no months played yet"}`,
       value: n ? rows.filter((r) => { const k = monthCheck(r); return k.jobs && k.debt; }).length / n : 0 },
   };
@@ -115,7 +118,7 @@ export function scorecard(snap) {
   const real = n.cash - n.cpi;
   return [
     { key: "cpi", label: "Inflation", value: cpi.toFixed(1) + "%", target: "Target 2 to 3%", band: GOAL.band, status: lamp(cpi, 2, 3, 1.5, 4), word: cpi > 3 ? "Above the band" : cpi < 2 ? "Below the band" : "In the band" },
-    { key: "unemployment", label: "Unemployment", value: un.toFixed(1) + "%", target: "Goal 5% or lower", status: lamp(un, 0, 5, 0, 6), word: un <= 5 ? "On target" : un <= 6 ? "Rising" : "High" },
+    { key: "unemployment", label: "Unemployment", value: un.toFixed(1) + "%", target: `Goal ${JOBS()}`, status: lamp(un, 0, GOAL.maxUnemployment, 0, GOAL.maxUnemployment + 1), word: un <= GOAL.maxUnemployment ? "On target" : un <= GOAL.maxUnemployment + 1 ? "Rising" : "High" },
     { key: "gdpGrowth", label: "Growth", value: (gr < 0 ? "−" : "") + Math.abs(gr).toFixed(1) + "%", target: "Healthy at 2% or more", status: lamp(gr, 2, 99, 0.5, 99), word: gr >= 2 ? "Healthy" : gr >= 0.5 ? "Slow" : gr >= 0 ? "Stalling" : "Shrinking" },
     { key: "cash", label: "Cash rate", value: n.cash.toFixed(2) + "%", target: `${real >= 0 ? "" : "−"}${Math.abs(real).toFixed(1)}% after inflation`, status: "info", word: real > 1.5 ? "Tight" : real < -0.5 ? "Loose" : "About neutral" },
     { key: "aud", label: "Dollar", scale: 100, value: "US" + aud.toFixed(1) + "¢", target: "Comfortable at 62 to 78¢", status: lamp(aud, 62, 78, 55, 85), word: aud > 78 ? "Strong" : aud < 62 ? "Weak" : "Steady" },

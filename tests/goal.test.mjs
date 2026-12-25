@@ -7,12 +7,12 @@ const row = (date, cpi, unemployment, debtGDP = 35) => ({ date, cpi, unemploymen
 const dateAt = (i) => { const m = 2027 * 12 + i; return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, "0")}`; };
 const series = (n, f) => Array.from({ length: n + 1 }, (_, i) => row(dateAt(i), ...f(i)));
 
-test("a good month needs all three: inflation in the band, unemployment at 5% or lower, debt at 45% or lower", () => {
+test("a good month needs all three: inflation in the band, unemployment at 5.5% or lower, debt at 45% or lower", () => {
   assert.equal(monthCheck(row("2027-02", 2.5, 4.8)).good, true);
-  assert.equal(monthCheck(row("2027-02", 3.04, 5.04)).good, true, "judged as the top bar shows it, to one decimal");
+  assert.equal(monthCheck(row("2027-02", 3.04, 5.54)).good, true, "judged as the top bar shows it, to one decimal");
   assert.equal(monthCheck(row("2027-02", 3.1, 4.8)).good, false);
   assert.equal(monthCheck(row("2027-02", 1.9, 4.8)).good, false);
-  assert.equal(monthCheck(row("2027-02", 2.5, 5.1)).good, false);
+  assert.equal(monthCheck(row("2027-02", 2.5, 5.6)).good, false);
   assert.equal(monthCheck(row("2027-02", 2.5, 4.8, 46)).good, false);
   assert.equal(monthsBetween("2027-01", "2030-05"), 40);
   assert.deepEqual(targets(row("2027-02", 3.9, 4.8)).map((t) => t.ok), [false, true, true]);
@@ -37,8 +37,8 @@ test("the campaign counts good months up to the election and says where you stan
 });
 
 test("the election is called in May 2030 and months after it do not count", () => {
-  const win = goalState(series(46, (i) => (i > 20 ? [2.5, 4.9] : [3.5, 5.2])));
-  assert.equal(win.over, true); assert.equal(win.result, "landslide"); assert.equal(win.good, 20);
+  const win = goalState(series(46, (i) => (i > 16 ? [2.5, 4.9] : [3.5, 5.2])));
+  assert.equal(win.over, true); assert.equal(win.result, "landslide"); assert.equal(win.good, 24);
   const ok = goalState(series(40, (i) => (i > 26 ? [2.5, 4.9] : [3.5, 5.2])));
   assert.equal(ok.result, "returned"); assert.equal(ok.good, 14); assert.equal(ok.status, "won");
   const out = goalState(series(40, (i) => (i > 34 ? [2.5, 4.9] : [3.5, 5.2])));
