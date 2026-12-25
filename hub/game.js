@@ -11,6 +11,8 @@ import { commentary } from "./observe/commentary.js";
 import { goalState, GOAL } from "./goal.js";
 import { openSave } from "./save/pack.js";
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
+import { ScenarioRun } from "./scenarios/run.js";
+import { SCENARIO_BY_ID } from "./scenarios/index.js";
 
 export const SAVE_VERSION = 1;
 export { SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES, DIFFICULTY, PROGRAMS };
@@ -50,8 +52,16 @@ const round = (x, step) => Math.round(x / step) * step;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export class HubGame {
-  /** opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle, difficulty, events (false = no random events), mode ("campaign" or "sandbox") } or { save }; either with mountainEngine: { api, ctx } */
+  /**
+   * opts: { seed, seats: { rba, treasurer }, rbaStance, treasurerStyle, difficulty, events (false = no random events), mode ("campaign" or "sandbox"),
+   *   scenario (an id from hub/scenarios/: the game opens in that scenario's year with its numbers, and mode is "scenario"),
+   *   economy ({ start, init, params } passed to the shared economy) } or { save }; either with mountainEngine: { api, ctx }
+   */
   constructor(opts = {}) {
+    // ---- scenarios (hub/scenarios/): a scenario brings its own opening numbers and a scripted world
+    const scenarioDef = opts.save ? SCENARIO_BY_ID[opts.save.scenario && opts.save.scenario.id] : opts.scenario ? SCENARIO_BY_ID[opts.scenario] : null;
+    if (opts.scenario && !opts.save && !scenarioDef) throw new Error("Unknown scenario: " + opts.scenario);
+    if (scenarioDef && !opts.save) opts = { ...opts, ...ScenarioRun.gameOptions(scenarioDef) };
     if (opts.save) {
       if (opts.save.v !== SAVE_VERSION) throw new Error("This save is from a different version of the hub.");
       this.eco = SharedEconomy.deserialize(opts.save.eco);
@@ -61,7 +71,7 @@ export class HubGame {
       this.market = opts.save.market || null;
     } else {
       this.seed = opts.seed ?? 2027;
-      this.eco = new SharedEconomy({ seed: this.seed, seats: opts.seats, rbaStance: opts.rbaStance, treasurerStyle: opts.treasurerStyle });
+      this.eco = new SharedEconomy({ seed: this.seed, seats: opts.seats, rbaStance: opts.rbaStance, treasurerStyle: opts.treasurerStyle, ...(opts.economy || {}) });
       this.budgetDone = null;
       this.snap = this.eco.advanceMonth(); // January 2027 is on the board when the game opens
     }
@@ -70,7 +80,8 @@ export class HubGame {
     // The goal (hub/goal.js): campaign (to the 2030 election) or sandbox, counted from `start`. Optional in a save;
     // a save from before it existed is a campaign from January 2027. `seen` = the election result has been shown.
     const gl = (opts.save && opts.save.goal) || {};
-    this.goalInfo = { mode: (opts.save ? gl.mode : opts.mode) === "sandbox" ? "sandbox" : "campaign", start: gl.start || (opts.save ? GOAL.start : this.snap.date), seen: !!gl.seen };
+    const mode = opts.save ? gl.mode : opts.mode;
+    this.goalInfo = { mode: mode === "sandbox" ? "sandbox" : mode === "scenario" && scenarioDef ? "scenario" : "campaign", start: gl.start || (opts.save ? GOAL.start : this.snap.date), seen: !!gl.seen };
     // Shocks (milestone 5): the roller, the stand-in managers for the unconnected businesses, and the
     // explainer's memory. A save from before milestone 5 has none of them and starts them fresh.
     const sv = opts.save || {};
@@ -87,6 +98,11 @@ export class HubGame {
     // Bullwaddy Station, the same way.
     this.station = new Station(this.seed, opts.save && opts.save.station);
     this.station.ensure(this._stationEconomy());
+    // ---- scenarios: the run keeps the script's place and the tests' record. A save of a scenario this version
+    // does not know carries on as a sandbox.
+    this.scenario = scenarioDef ? new ScenarioRun(scenarioDef, opts.save ? opts.save.scenario : null) : null;
+    if (this.scenario && !opts.save) { this.scenario.open(this); this._refresh(); }
+    if (!this.scenario && this.goalInfo.mode === "scenario") this.goalInfo.mode = "sandbox";
   }
 
   // ------------------------------------------------------------------ reading
@@ -104,7 +120,11 @@ export class HubGame {
     return typeof a === "number" && typeof b === "number" ? a - b : 0;
   }
   /** Where the game stands against its goal (hub/goal.js). */
-  goal() { return goalState(this.history, this.goalInfo); }
+  goal() { return this.scenarioGoal() || goalState(this.history, this.goalInfo); }
+  /** A scenario's own goal, in the same shape (hub/scenarios/run.js), or null when no scenario is being played. */
+  scenarioGoal() { return this.scenario ? this.scenario.goal(this) : null; }
+  /** A scenario's result so far: { id, title, over, result, status, grade, score, summary, headline, tests, lines, real, lesson }, or null. */
+  scenarioResult() { return this.scenario ? this.scenario.result(this) : null; }
   /** Months until the next of each calendar event, for the "coming up" line. */
   comingUp() {
     const out = [], cal = this.snap.calendar;
@@ -240,6 +260,7 @@ export class HubGame {
     this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
     this._mountainMonth(); // and so does the developer at Jindabyne
     this._stationMonth(); // and the station on the Barkly
+    if (this.scenario) this.scenario.before(this);   // the scenario's script for the month about to be played
     this.eco.liveExportEvents = this.shocks.on;   // "events off" also quietens the live-export trade's own trouble
     this.shocks.month(this.eco); // the world rolls its dice for the month about to be played
     this.managers.month(this.eco, this.shocks); // and the stand-in managers of the unconnected businesses react and report
@@ -252,6 +273,7 @@ export class HubGame {
     // Budget measures held for 1 July have just started: keep what changed, for the explainer and the advisers
     if (pendingBefore && !this.snap.budget.pendingBudget) this.notes._budgetStart = { m: this.snap.month, from: pendingBefore };
     for (const n of commentary(this)) this.eco._news(n, this.snap.month); // the explainer's lines join the same log
+    if (this.scenario) this.scenario.after(this);    // the scenario's history lines, and its finish
     this.lastNews = this.eco.newsSince(from + 1);
     return { snap: this.snap, news: this.lastNews };
   }
@@ -384,7 +406,7 @@ export class HubGame {
   }
 
   // ------------------------------------------------------------------ saves
-  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize(), station: this.station.serialize(), shocks: this.shocks.serialize(), managers: this.managers.serialize(), notes: this.notes, goal: { ...this.goalInfo } }; }
+  serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize(), station: this.station.serialize(), shocks: this.shocks.serialize(), managers: this.managers.serialize(), notes: this.notes, goal: { ...this.goalInfo }, ...(this.scenario ? { scenario: this.scenario.serialize() } : {}) }; }
   /** `save` is what serialize() returned, or the packed form of it (hub/save/pack.js). */
   static load(save, opts = {}) { return new HubGame({ ...opts, save: openSave(save) }); }
 
