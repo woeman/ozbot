@@ -237,5 +237,43 @@
   "movesPerYear": 2.5,
   "yearToYearSwing": "mean 1.14, max 5.30"
  },
- "bands": {}
+ "bands": {
+  "long.gdpGrowth.sd": [
+   0.9,
+   1.6
+  ],
+  "negGrowth": [
+   0.01,
+   0.07
+  ],
+  "recessionsPerDecade": [
+   0.2,
+   1.5
+  ],
+  "long.cpi.mean": [
+   2.2,
+   2.8
+  ],
+  "long.cpi.sd": [
+   0.5,
+   1.0
+  ],
+  "long.unemployment.mean": [
+   4.3,
+   5.5
+  ],
+  "long.cash.mean": [
+   2.8,
+   4.0
+  ],
+  "first4.currentAccountGDP.mean": [
+   -3,
+   0.5
+  ],
+  "debtEnd.max": [
+   0,
+   90
+  ]
+ },
+ "bandsNote": "Regression guard for the Observe scenario (40 years, 12 or more games), set around the December 2026 result, not around Australia. Widen or move a band only with a measured reason."
 }
