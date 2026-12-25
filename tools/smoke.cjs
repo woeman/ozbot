@@ -86,10 +86,56 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await page.evaluate(() => window.hub.setPlaying(false));
   const date = await text("#brand .date");
   await shot("06-observe");
-  await page.goto("file://" + path.resolve(__dirname, "..", "index.html"));
-  await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
+  const reopen = async () => {
+    await page.goto("file://" + path.resolve(__dirname, "..", "index.html"));
+    await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
+    return page.evaluate(() => window.hub.loaded);
+  };
+  const keys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ozbot.hub.autosave")).sort());
+  const inDb = () => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open("ozbot", 1); r.onsuccess = () => { const q = r.result.transaction("saves").objectStore("saves").get("hub.autosave"); q.onsuccess = () => ok(q.result ? q.result.save.savedAt : null); }; }));
+  assert.equal(await reopen(), true, "the autosave was found");
   assert.equal(await text("#brand .date"), date, "autosave resumes on the same month");
   assert.ok(await page.locator("#welcome").isHidden());
+
+  // ---- saves: the autosave lives in IndexedDB, an old localStorage autosave still loads and is moved, and a lost closing write is covered
+  await page.evaluate(() => window.hub.store.write(window.hub.game.serialize()));
+  assert.deepEqual(await keys(), [], "nothing of the autosave is left in localStorage once it is in IndexedDB");
+  assert.equal(await inDb(), await page.evaluate(() => window.hub.game.snap.date));
+  // an old-style autosave, as every game saved before this change has: plain JSON under the v1 key, nothing in IndexedDB
+  const old = await page.evaluate(async () => {
+    const g = window.hub.game; for (let i = 0; i < 4; i++) { const gt = g.gate(); if (gt && gt.seat === "rba") g.decideRate(g.snap.national.cash); if (g.step().blocked) break; }
+    const save = g.serialize(), date = g.snap.date;
+    window.hub.st.game = null;                                          // so leaving the page writes nothing over it
+    await new Promise((ok) => { const r = indexedDB.deleteDatabase("ozbot"); r.onsuccess = r.onerror = r.onblocked = ok; });
+    localStorage.setItem("ozbot.hub.autosave.v1", JSON.stringify(save));
+    return date;
+  });
+  assert.equal(await reopen(), true, "the old autosave was found");
+  assert.equal(await page.evaluate(() => window.hub.game.snap.date), old, "an autosave from before this change resumes on its month");
+  await page.evaluate(() => window.hub.store.write(window.hub.game.serialize()));
+  assert.deepEqual(await keys(), [], "the old autosave has been moved out of localStorage");
+  assert.equal(await inDb(), old);
+  // closing the page: the save reaches IndexedDB or, failing that, the spare copy; either way the next visit resumes there
+  const closed = await page.evaluate(() => { window.hub.step(); return window.hub.game.snap.date; });
+  assert.equal(await reopen(), true);
+  assert.equal(await page.evaluate(() => window.hub.game.snap.date), closed, "a month played just before closing the page is kept");
+  // a 60-year game is stored whole
+  const long = await page.evaluate(async () => {
+    const g = window.hub.game; g.setSeat("rba", "auto"); g.setSeat("treasurer", "auto"); g.shocks.on = false;
+    let stuck = null; while (g.month < 720) { const m = g.month, r = g.step(); if (r.blocked || g.month === m) { stuck = JSON.stringify(r).slice(0, 300); break; } }
+    const r = await window.hub.store.write(g.serialize());
+    return { date: g.snap.date, month: g.month, r, stuck, plain: JSON.stringify(g.serialize()).length };
+  });
+  assert.ok(long.month >= 720, "played to " + long.date + (long.stuck ? ", then stopped on " + long.stuck : "")); assert.deepEqual(long.r, { ok: true, where: "indexedDB" });
+  assert.equal(await reopen(), true);
+  assert.equal(await page.evaluate(() => window.hub.game.snap.date), long.date, `a 60-year game (${long.plain} characters as plain JSON) resumes`);
+
+  // opening a "?new" address and leaving again without starting a game leaves the saved game alone
+  await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new");
+  await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.hub.loaded), false);
+  assert.equal(await reopen(), true, "the saved game is still there after a visit to ?new");
+  assert.equal(await page.evaluate(() => window.hub.game.snap.date), long.date);
 
   // ---- milestone 5: shocks, response cards, map effects, Observe mode
   await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new&seed=7");
