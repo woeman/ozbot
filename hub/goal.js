@@ -86,7 +86,7 @@ export function goalState(history, opts = {}) {
       label = `New term · ${plural(g2, "good month")} of ${since.length} since the election`;
       // the banner's heading and explanation for the new term (the screen prefers these to title and why below)
       out.term = { title: "A new term: keep the good months coming",
-        why: `A good month has inflation inside the Reserve Bank's ${GOAL.band[0]} to ${GOAL.band[1]}% band, unemployment at ${GOAL.maxUnemployment}% or lower and government debt at or under ${GOAL.maxDebt}% of GDP. The first term's result stands. There is no second election in this game: the count below is how the new term is going.` };
+        why: `A good month has inflation inside the Reserve Bank's ${GOAL.band[0]} to ${GOAL.band[1]}% band, unemployment at ${GOAL.maxUnemployment}% or lower and government debt at or under ${GOAL.maxDebt}% of GDP. The first term's result stands. There is no second election in this game: the count here shows how the new term is going.` };
       note = `The May 2030 election is over (${verdict}, with ${plural(good, "good month")}). What is counted now: good months in the new term. ${need} would match the first term's target. ` + (nowGood ? "This month is a good month." : off ? `Not a good month: ${off}.` : "");
     }
   } else if (good >= need) {
