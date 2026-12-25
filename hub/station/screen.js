@@ -33,7 +33,7 @@ export function stationPanel(game, { onPlay }) {
   row("Darwin boats", d.boats === "Loading" ? `Loading at $${d.prices.boat.toFixed(2)} a kilo` : d.boats);
   row("Queensland store price", `$${d.prices.south.toFixed(2)} a kilo`);
   row("Cash at bank", money(d.cash));
-  row("Bank debt", `${money(d.debt)} at ${pct(d.mortgageRate, 2)}`);
+  row("Bank debt", `${money(d.debt)} (the station's own loans, at ${pct(d.mortgageRate, 2)})`);
   row("Net worth", money(d.netWorth));
   row("Owned outright", pct(Math.min(1, d.equityRatio) * 100, 0));
   row("People employed", d.casual ? `${d.staff} and ${d.casual} contract musterers` : String(d.staff));
@@ -50,7 +50,8 @@ export function stationPanel(game, { onPlay }) {
     : "A manager is running the station. It reports to the economy every month.";
   const news = r && r.story.news.length ? [h("h3", { text: `On the station in ${r.month}` }), h("ul", { class: "log" }, r.story.news.slice(0, 3).map((t) => h("li", null, h("div", { class: "why", text: t }))))] : null;
   return [
-    h("h3", { text: "The station today" }),
+    h("h3", { text: v.failed ? "When the receivers took over" : "The station today" }),
+    v.failed ? h("p", { class: "ask", text: "The bank has put this station in the hands of receivers. Nothing is being produced. The figures below are how it stood when it failed." }) : null,
     h("div", { class: "kv" }, rows),
     news,
     h("h3", { text: "Play this business" }),
@@ -78,7 +79,9 @@ export function createStationScreen(hooks) {
   function setInfo() {
     if (!info) return;
     const s = hooks.game().snap, n = s.national;
-    info.textContent = `${s.calendar.monthName} ${s.calendar.year} on the map · Cash rate ${pct(n.cash, 2)} · Inflation ${pct(n.cpi)} · Dollar US${(n.aud * 100).toFixed(1)}¢`;
+    // before its first month the station shows March while the map is still in January or February: say so, not two dates
+    const early = hooks.game().stationView().waiting ? ` (the station opens in March: go back and run the map forward to March before finishing a month here)` : "";
+    info.textContent = `${s.calendar.monthName} ${s.calendar.year} on the map${early} · Cash rate ${pct(n.cash, 2)} · Inflation ${pct(n.cpi)} · Dollar US${(n.aud * 100).toFixed(1)}¢`;
   }
   function onMessage(e) {
     if (!frame || e.source !== frame.contentWindow) return;

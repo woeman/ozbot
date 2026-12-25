@@ -32,7 +32,7 @@ export function farmPanel(game, { onPlay }) {
   const row = (k, val) => rows.push(h("span", { text: k }), h("span", { class: "v", text: val }));
   if (!d) return [h("p", { class: "dim", text: "The farm is not open yet." })];
   row("Cash at bank", money(d.cash));
-  row("Bank debt", `${money(d.debt)} at ${pct(d.mortgageRate, 2)}`);
+  row("Bank debt", `${money(d.debt)} (the farm's own loans, at ${pct(d.mortgageRate, 2)})`);
   row("Net worth", money(d.netWorth));
   row("Owned outright", pct(d.equityRatio * 100, 0));
   row(d.stock.breederName, count(d.stock.breeders));
@@ -53,7 +53,8 @@ export function farmPanel(game, { onPlay }) {
     : "A manager is running the farm. It reports to the economy every month.";
   const news = r && r.story.news.length ? [h("h3", { text: `On the farm in ${r.month}` }), h("ul", { class: "log" }, r.story.news.slice(0, 3).map((t) => h("li", null, h("div", { class: "why", text: t }))))] : null;
   return [
-    h("h3", { text: "The farm today" }),
+    h("h3", { text: v.failed ? "When the receivers took over" : "The farm today" }),
+    v.failed ? h("p", { class: "ask", text: "The bank has put this farm in the hands of receivers. Nothing is being produced. The figures below are how it stood when it failed." }) : null,
     h("div", { class: "kv" }, rows),
     news,
     h("h3", { text: "Play this business" }),
@@ -81,7 +82,9 @@ export function createFarmScreen(hooks) {
   function setInfo() {
     if (!info) return;
     const s = hooks.game().snap, n = s.national;
-    info.textContent = `${s.calendar.monthName} ${s.calendar.year} on the map · Cash rate ${pct(n.cash, 2)} · Inflation ${pct(n.cpi)} · Dollar US${(n.aud * 100).toFixed(1)}¢`;
+    // before its first month the farm shows March while the map is still in January or February: say so, not two dates
+    const early = hooks.game().farmView().waiting ? ` (the farm opens in March: go back and run the map forward to March before finishing a month here)` : "";
+    info.textContent = `${s.calendar.monthName} ${s.calendar.year} on the map${early} · Cash rate ${pct(n.cash, 2)} · Inflation ${pct(n.cpi)} · Dollar US${(n.aud * 100).toFixed(1)}¢`;
   }
   function onMessage(e) {
     if (!frame || e.source !== frame.contentWindow) return;

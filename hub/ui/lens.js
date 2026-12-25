@@ -4,11 +4,16 @@ import { num, signed } from "./dom.js";
 
 export const LENSES = [
   { id: "off", label: "Map" },
-  { id: "unemployment", label: "Jobs", title: "Unemployment rate", get: (s) => s.unemployment, show: (v) => num(v, 1) + "% unemployed", minSpan: 0.8, lowGood: true },
-  { id: "gsp", label: "Growth", title: "State growth this quarter", get: (s) => s.gsp, show: (v) => signed(v, 1, "%") + " growth", minSpan: 1 },
-  { id: "housing", label: "Housing", title: "Median dwelling price", get: (s) => s.medianPrice, show: (v) => "$" + Math.round(v) + "k median home", minSpan: 300, neutral: true },
-  { id: "rain", label: "Rain", title: "Rainfall against normal", get: (s) => s.weather.rainfallAnomaly, show: (v) => (v > 0.25 ? "Wetter than usual" : v < -0.25 ? "Drier than usual" : "Normal rain"), fixed: [-1, 1], rain: true },
+  { id: "unemployment", label: "Jobs", title: "Unemployment rate", legend: "Unemployment by state", get: (s) => s.unemployment, show: (v) => num(v, 1) + "% unemployed", short: (v) => num(v, 1) + "%", minSpan: 0.8, lowGood: true },
+  // The states' growth is measured over the year, like the Growth dial. The game's history begins in January 2027, so
+  // in the first twelve months there is less than a year to measure and the figure is growth since that January.
+  { id: "gsp", label: "Growth", title: "State growth over the year (during 2027: since January 2027)", legend: (snap) => (snap.month < 12 ? "State growth since January 2027" : "State growth over the year"),
+    get: (s) => s.gsp, show: (v, snap) => signed(v, 1, "%") + (snap && snap.month < 12 ? " since Jan 2027" : " over the year"), short: (v) => signed(v, 1, "%"), minSpan: 1 },
+  { id: "housing", label: "Housing", title: "Median dwelling price", legend: "Median home price by state", get: (s) => s.medianPrice, show: (v) => price(v) + " median home", short: (v) => price(v), minSpan: 300, neutral: true },
+  { id: "rain", label: "Rain", title: "Rainfall against normal", legend: "Rain against normal, state by state", get: (s) => s.weather.rainfallAnomaly, show: (v) => (v > 0.25 ? "Wetter than usual" : v < -0.25 ? "Drier than usual" : "Normal rain"), fixed: [-1, 1], rain: true, ends: ["Drier", "Wetter"] },
 ];
+/** A price given in thousands of dollars: "$845k", "$1.27M". */
+export const price = (k) => (Math.round(k) >= 1000 ? "$" + (k / 1000).toFixed(2) + "M" : "$" + Math.round(k) + "k");
 
 // colour ramps (low, middle, high), chosen to sit with the Vassalia palette
 const RAMP = { good: ["#2f7f8f", "#e8d9b8", "#8f2a3a"], neutral: ["#e8d9b8", "#c9a65b", "#7a1f2a"], rain: ["#b5532d", "#e8d9b8", "#23406b"] };
@@ -21,7 +26,7 @@ function ramp(stops, t) {
 
 export class Lens {
   constructor(oz) {
-    this.oz = oz; this.id = "off";
+    this.oz = oz; this.id = "off"; this.legend = null;
     this.base = { colours: { ...oz.S.palette.stateColours }, wash: oz.S.terrain.stateWash };
     // find each state's name label and give it a value line
     this.vals = {};
@@ -42,6 +47,7 @@ export class Lens {
         for (const v of Object.values(this.vals)) v.hidden = true;
         this.oz.recolour();
       }
+      this.legend = null;
       return;
     }
     const codes = Object.keys(snap.states), vals = codes.map((c) => L.get(snap.states[c]));
@@ -51,8 +57,10 @@ export class Lens {
     const stops = L.rain ? RAMP.rain : L.neutral ? RAMP.neutral : L.lowGood ? RAMP.good : [...RAMP.good].reverse();
     codes.forEach((c, i) => {
       S.palette.stateColours[c] = ramp(stops, (vals[i] - lo) / (hi - lo));
-      if (this.vals[c]) { this.vals[c].textContent = L.show(vals[i]); this.vals[c].hidden = false; }
+      if (this.vals[c]) { this.vals[c].textContent = L.show(vals[i], snap); this.vals[c].hidden = false; }
     });
+    // what the colours mean, for the key the screen draws beside the lens buttons
+    this.legend = { title: typeof L.legend === "function" ? L.legend(snap) : L.legend, stops, lo: L.ends ? L.ends[0] : L.short(lo), hi: L.ends ? L.ends[1] : L.short(hi) };
     S.terrain.stateWash = 0.5;
     this.oz.recolour();
   }

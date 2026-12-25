@@ -24,6 +24,7 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await page.getByRole("button", { name: /^Both seats/ }).click();
   assert.match(await text("#brand .date"), /January 2027/);
   assert.match(await text("#inds"), /4\.85%/);
+  assert.equal(await page.evaluate(() => window.hub.game.seed), 7, "?seed=7 names the world that the welcome card starts");
 
   // the Governor is asked before the February meeting
   assert.match(await text("#drawer"), /The Board meets in February/);
@@ -47,8 +48,11 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.match(await text("#drawer"), /Budget time/);
   assert.match(await text("#brand .date"), /April 2027/);
   await page.locator("#lv-purchasesAdj").fill("0.01");
+  assert.match(await text("#drawer .bud-preview"), /about \$\d+bn a year more into the economy/, "the Budget screen adds the draft up in dollars");
   await shot("03-budget");
   await page.locator("#fiscalBudget").click();
+  assert.match(await text("#budgetNote"), /Budget delivered/);
+  assert.match(await text("#budgetNote"), /What to watch/i);
   assert.match(await text("#seats"), /start on 1 July/);
 
   // a site panel from the map, the news, a chart and a lens
@@ -74,9 +78,10 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await page.locator(".ind", { hasText: "Inflation" }).click();
   assert.ok(await page.locator("canvas.chart").isVisible());
   await page.evaluate(() => window.oz.setView("continent", true));
-  await page.locator("#drawer .x").click();
+  await page.locator("#drawer > .head .x").click();
   await page.getByRole("button", { name: "Jobs", exact: true }).click();
   assert.match(await text("#labels"), /% unemployed/);
+  assert.match(await text("#lensKey"), /Unemployment by state/i, "a lens says what its colours mean");
   await shot("05-lens-jobs");
   await page.getByRole("button", { name: "Map", exact: true }).click();
 
@@ -105,6 +110,14 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.match(await text("#decision"), /Treasury advice/i);
   assert.match(await text("#play"), /Decide/);
   await shot("09-response-card");
+  // Enter and Space play the month; they must not answer a response card, and a disaster card is not Budget night
+  await page.mouse.move(540, 560);
+  await page.keyboard.press("Enter"); await page.keyboard.press("Space");
+  assert.ok(await page.locator("#decision .card").isVisible(), "Enter and Space leave the card unanswered");
+  assert.ok(await page.evaluate(() => { const g = window.hub.game.gate(); return !!(g && g.shock); }), "the response is still owed");
+  await page.evaluate(() => window.hub.openDrawer("treasurer"));
+  assert.doesNotMatch(await text("#drawer"), /Budget time|Deliver the Budget/, "a disaster card does not bring out the Budget prompts");
+  await page.evaluate(() => window.hub.sx.ask());
   await page.locator("#decision .dc-card.advised").click();
   assert.ok(await page.locator("#decision").isHidden());
   await page.locator("#step").click(); await page.locator("#step").click();
