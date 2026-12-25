@@ -5,6 +5,8 @@
 // A briefing's id carries a period (see `every`), so a standing problem is raised again now and then,
 // not every month.
 import { pct, signed, cents, MONTHS } from "../ui/dom.js";
+import { GOAL } from "../goal.js";
+import { packageOf, packageLine, packageWarning, watchList } from "../budget.js";
 
 const RANK = { urgent: 3, watch: 2, good: 1, info: 0 };
 const MOOD = { urgent: "argue", watch: "point", good: "cheer", info: "talk" };
@@ -27,8 +29,8 @@ const SHOCK_NOTES = {
 };
 
 const SITE_NOTES = {
-  kurrajong: (d) => `The farm sells grain and cattle at world prices, so a weaker dollar helps it. It borrows at ${pct(d.costs.financeRate, 2)}, so every rate rise costs it. ${d.region.weather.soilMoisture < 0.33 ? "The soil is dry: the next crop is at risk." : "The soil has moisture in it, which matters more than any policy."}`,
-  mountainside: (d) => `A developer lives on borrowed money and buyer confidence. Finance costs ${pct(d.costs.financeRate, 2)} and building costs are ${Math.round(d.costs.constructionCosts)} against 100 at the start. High mortgage rates thin out the buyers.`,
+  kurrajong: (d) => `The farm sells grain and cattle at world prices, so a weaker dollar helps it. Business loans across the country cost about ${pct(d.costs.financeRate, 2)} (the farm's own bank rate is on its panel), so every rate rise costs it. ${d.region.weather.soilMoisture < 0.33 ? "The soil is dry: the next crop is at risk." : "The soil has moisture in it, which matters more than any policy."}`,
+  mountainside: (d) => `A developer lives on borrowed money and buyer confidence. Business finance costs about ${pct(d.costs.financeRate, 2)} across the country and building costs are ${Math.round(d.costs.constructionCosts)} against 100 at the start. High mortgage rates thin out the buyers.`,
   restaurants: (d) => `Restaurants are the first thing households cut. Local confidence is ${Math.round(d.region.localConfidence)} (100 is normal) and visitors are at ${Math.round(d.region.tourism.domestic)}. Wages are their biggest cost and are growing ${pct(d.costs.wageGrowth)} a year.`,
   mine: (d) => `The mine sells iron ore priced in US dollars, mostly to China. Ore is at ${Math.round(d.commodity.ironOre)} (100 is normal). A weaker Australian dollar means more dollars at home for each tonne.`,
   vineyard: (d) => `Too much wine and too few buyers: bulk wine is at ${Math.round(d.commodity.wineBulk)} (100 is normal). ${d.costs.waterAllocation ? `Murray water allocation is ${Math.round(d.costs.waterAllocation.murray)}%.` : ""} Growers here are deciding whether to pull out vines.`,
@@ -68,17 +70,24 @@ export function briefings(game, ui = {}) {
   }
 
   // ---------------------------------------------------------------- decisions owed
-  if (gate && gate.seat === "rba") {
+  if (gate && gate.seat === "rba" && !gate.shock) {
     const a = game.rbaAdvice(), d = a.rate - n.cash;
     add("gate-rba", 1, "hayek", "urgent", `The Board meets in ${monthNext}`,
       `Governor, your decision is needed. Inflation is ${pct(n.cpi)} against a 2 to 3% target and unemployment is ${pct(n.unemployment)}. Staff would ${Math.abs(d) < 0.01 ? "hold" : d > 0 ? "raise" : "cut"}${Math.abs(d) < 0.01 ? "" : " to " + pct(a.rate, 2)}. Remember a change takes a year or more to work through.`,
       { label: "Open the Reserve Bank", do: ["drawer", "rba"] }, "point");
+    out[out.length - 1].needs = true;
   }
-  if (gate && gate.seat === "treasurer") {
-    const gap = n.outputGap;
-    const lean = gap < -1.5 ? "The economy is running well below capacity, so this is a Budget to support spending." : gap > 1 && n.cpi > 3 ? "The economy is running hot and prices are rising, so this is a Budget to hold back." : "The economy is close to balance, so a steady Budget is defensible.";
-    add("gate-budget", 1, "keynes", "urgent", "Budget night", `Treasurer, it is Budget time. ${lean} The deficit is ${pct(Math.abs(b.budgetGDP))} of GDP and debt ${pct(b.debtGDP, 0)}. Measures you set tonight start on 1 July.`,
+  // a disaster card for the Treasurer is not Budget night: only the Budget month's own gate brings Keynes out
+  if (gate && gate.seat === "treasurer" && !gate.shock) {
+    const gap = n.outputGap, jobsMissed = +n.unemployment.toFixed(1) > GOAL.maxUnemployment, jobsLimit = `${GOAL.maxUnemployment}%`;
+    const lean = gap < -1.5 ? "The economy is running well below what it can produce, so this is a Budget to support spending."
+      : gap > 1 && n.cpi > 3 ? "The economy is running hot and prices are rising, so this is a Budget to hold back."
+      : jobsMissed && n.cpi <= 3 ? `Inflation is under control, and unemployment at ${pct(n.unemployment)} is the target you are missing (${jobsLimit} or lower). A little more spending, or lower tax, would help with jobs.`
+      : jobsMissed ? `Unemployment at ${pct(n.unemployment)} is over the ${jobsLimit} target while inflation is still above the band, so there is no free move: support for jobs adds to prices. A steady Budget is defensible.`
+      : "The economy is close to balance, neither overheating nor short of work, so a steady Budget is defensible.";
+    add("gate-budget", 1, "keynes", "urgent", "Budget night", `Treasurer, the May Budget is due. ${lean} The Budget is ${b.budgetGDP < 0 ? "in deficit by" : "in surplus by"} ${pct(Math.abs(b.budgetGDP))} of GDP and debt is ${pct(b.debtGDP, 0)}. Measures you set tonight start on 1 July.`,
       { label: "Open the Treasury", do: ["drawer", "treasurer"] }, "point");
+    out[out.length - 1].needs = true;
   }
 
   // ---------------------------------------------------------------- this month's news
@@ -87,6 +96,7 @@ export function briefings(game, ui = {}) {
       const [who, title, text, act] = SHOCK_NOTES[x.id];
       add("shock-" + x.id, 0, who, "urgent", title, text, { label: act[0] === "site" ? "Go to the business" : act[0] === "drawer" ? "Open the Treasury" : act[0] === "chart" ? "See inflation" : "Show it on the map", do: act });
       out[out.length - 1].id = `shock-${x.id}:${x.m}`;
+      if (gate && gate.shock && gate.shock === x.key) out[out.length - 1].needs = true;   // a response card is waiting on the player
     }
     if (x.kind === "rba" && typeof x.from === "number" && Math.abs(x.to - x.from) > 0.001) {
       const up = x.to > x.from;
@@ -113,11 +123,13 @@ export function briefings(game, ui = {}) {
 
   // ---------------------------------------------------------------- Hayek: money and prices
   const band12 = h.length >= 12 && lastN(h, 12).every((r) => inBand(r.cpi));
-  if (band12) add("target-year", 12, "hayek", "good", "A year inside the target", "Inflation has stayed between 2 and 3% for twelve months. That is the whole job, done well. Stable prices let everyone else plan.", { label: "See inflation", do: ["chart", "cpi"] }, "dance");
+  if (band12) add("target-year", 12, "hayek", "good", "A year inside the target", "Inflation has stayed between 2 and 3% for twelve months. That is the Bank's first job, done well. Stable prices let everyone else plan. The other half of the job is keeping people in work.", { label: "See inflation", do: ["chart", "cpi"] }, "dance");
   else if (inBand(n.cpi) && h.length >= 2 && !inBand(h[h.length - 2].cpi)) add("target-hit", 6, "hayek", "good", "Inflation is back in the band", `Inflation is ${pct(n.cpi)}, inside the 2 to 3% target. Hold your nerve now: rates already set are still working through.`, { label: "See inflation", do: ["chart", "cpi"] });
   if (n.cpi > 3 && n.realCash < 0) add("real-rate", 6, "hayek", "watch", "Money is still cheap", `Inflation is ${pct(n.cpi)} and people expect ${pct(n.inflationExpectations)}. Against that, a cash rate of ${pct(n.cash, 2)} is negative in real terms. Borrowing is still being rewarded.`, { label: "Open the Reserve Bank", do: ["drawer", "rba"] });
   else if (n.cpi > 4.5) add("infl-high", 4, "hayek", "urgent", "Inflation is well above target", `Prices are rising ${pct(n.cpi)} a year. The longer that lasts, the more people build it into wages and prices, and the harder it is to stop.`, { label: "Open the Reserve Bank", do: ["drawer", "rba"] });
-  if (n.cpi < 1.5) add("infl-low", 4, "hayek", "watch", "Inflation is below target", `Inflation is only ${pct(n.cpi)}. Too little inflation is a sign of weak demand, and it makes debts harder to repay. There is room to cut rates.`, { label: "Open the Reserve Bank", do: ["drawer", "rba"] });
+  if (n.cpi < 1.5) add("infl-low", 4, "hayek", "watch", "Inflation is below target", (n.outputGap >= 0 || (n.gdpGrowth >= 2.5 && ago(h, 6, "unemployment") <= 0)
+    ? `Inflation is only ${pct(n.cpi)}, yet the economy is growing and hiring. Prices are being held down from the supply side: a good harvest, cheaper energy or a stronger dollar. That is the pleasant kind of low inflation, and it will pass.`
+    : `Inflation is only ${pct(n.cpi)}. Too little inflation is a sign of weak demand, and it makes debts harder to repay. There is room to cut rates.`), { label: "Open the Reserve Bank", do: ["drawer", "rba"] });
   if (n.inflationExpectations > 4 && n.inflationExpectations > n.cpi + 1) add("expectations", 6, "hayek", "watch", "Expectations are drifting", `People expect inflation of ${pct(n.inflationExpectations)}, above what it is. If they act on that, asking for more pay and raising prices, they make it come true.`, { label: "See inflation", do: ["chart", "cpi"] });
   const cash6 = ago(h, 6, "cash");
   if (Math.abs(cash6) >= 1) add("lags", 6, "hayek", "info", "Mind the lags", `The cash rate has moved ${one(cash6)} points ${cash6 > 0 ? "up" : "down"} in six months. Most of that has not reached the economy yet. Judge today's rate by where inflation will be in a year, not where it is now.`, { label: "See the cash rate", do: ["chart", "cash"] });
@@ -129,7 +141,25 @@ export function briefings(game, ui = {}) {
   if (b.budgetGDP < -4) add("deficit-big", 6, "keynes", "watch", "A large deficit", `The deficit is ${pct(Math.abs(b.budgetGDP))} of GDP. In a slump that is the Budget doing its work. In good times it would be a mistake. Which is this?`, { label: "See the Budget balance", do: ["chart", "budgetGDP"] });
   if (b.budgetGDP > 0.1 && n.outputGap > -1) add("surplus", 12, "keynes", "good", "A surplus", `The Budget is in surplus by ${pct(b.budgetGDP)} of GDP while the economy is healthy. This is the time to repay: the boom, not the slump, is the right time for austerity.`, { label: "See government debt", do: ["chart", "debtGDP"] }, "bow");
   if (b.debtGDP > 55) add("debt-high", 12, "keynes", "watch", "Debt is building", `Debt is ${pct(b.debtGDP, 0)} of GDP and the government borrows at ${pct(n.bondYield, 2)}. It is manageable while the economy grows faster than the interest bill, so look after growth first.`, { label: "See government debt", do: ["chart", "debtGDP"] });
-  if (b.pendingBudget && s.seats.treasurer === "player") add("budget-pending", 12, "keynes", "info", "Measures on the way", "Your Budget measures start on 1 July. Firms and households hear the announcement now, so confidence can move before the money does.");
+  // The Budget just announced, and the day it starts: say how big it is and what to watch (hub/budget.js)
+  const levers = game.fiscal ? game.fiscal() : [], gdp = game.gdp ? game.gdp() : 2900, mine = s.seats.treasurer === "player";
+  const stance = (vals) => levers.filter((l) => l.signed).reduce((a, l) => a + ((vals[l.key] ?? l.current) - l.base) * l.scale, 0);
+  if (b.pendingBudget && levers.length) {
+    const pk = packageOf(levers, b.pendingBudget, {}, gdp), warn = packageWarning(pk, stance(b.pendingBudget), n);
+    if (mine) add("budget-pending", 12, "keynes", warn ? "watch" : "info", warn ? "A very large Budget is on the way" : "Measures on the way",
+      `Your Budget measures start on 1 July. ${packageLine(pk, gdp)} ${warn || "Firms and households hear the announcement now, so confidence can move before the money does."}`, { label: "Open the Treasury", do: ["drawer", "treasurer"] }, warn ? "argue" : undefined);
+  }
+  const started = game.notes && game.notes._budgetStart;
+  if (started && started.m === m && levers.length) {
+    const now = Object.fromEntries(levers.map((l) => [l.key, l.current]));
+    const pk = packageOf(levers.map((l) => ({ ...l, current: started.from[l.key] ?? l.current })), now, {}, gdp);
+    if (pk.items.length) {
+      const warn = packageWarning(pk, stance(now), n), watch = watchList(pk);
+      add("budget-start", 0, "keynes", pk.size === "big" ? "urgent" : pk.size === "notable" ? "watch" : "info", mine ? "Your Budget starts today" : "The Budget starts today",
+        `It is 1 July and the Budget's measures are now in force. ${packageLine(pk, gdp)} ${warn ? warn : `What to watch: ${watch[0]} ${watch[1]}`}`, { label: "See growth", do: ["chart", "gdpGrowth"] }, pk.size === "big" ? "argue" : "point");
+      out[out.length - 1].id = `budget-start:${m}`;
+    }
+  }
 
   // ---------------------------------------------------------------- Ricardo: the outside world
   const aud3 = h.length > 3 ? (n.aud / h[h.length - 4].aud - 1) * 100 : 0;
@@ -197,5 +227,5 @@ export const QUESTIONS = [
   { id: "unemployment", who: "luxemburg", q: "Why not push unemployment to zero?", a: (n) => `Some people are always between jobs, so zero is impossible. Below about ${pct(n.naturalRate)}, employers compete for workers, wages jump, and prices follow. I would test that limit sooner than my colleagues would. They are not the ones out of work.` },
   { id: "realwage", who: "luxemburg", q: "What is a real wage?", a: (n) => `Your pay after prices are taken into account. Wages are growing ${pct(n.wageGrowth)} and prices ${pct(n.cpi)}, so real wages are ${n.wageGrowth >= n.cpi ? "rising" : "falling"} about ${one(n.wageGrowth - n.cpi)}% a year. It is the only pay rise that counts.` },
   { id: "prices", who: "smith", q: "Who decides what things cost?", a: () => "Nobody, and everybody. A price is a message. When iron ore is scarce its price rises, miners dig more and steelmakers use less, with no minister needed. Most of my advice is to notice what a price is telling you before you try to change it." },
-  { id: "micro", who: "smith", q: "How do the five businesses fit in?", a: () => "Each one takes the national numbers, its interest rate, wages, the dollar and the weather, and makes its own decisions. What it earns and who it hires flow back into the national accounts. The macro economy is only these stories added up." },
+  { id: "micro", who: "smith", q: "How do the six businesses fit in?", a: () => "Each one takes the national numbers, its interest rate, wages, the dollar and the weather, and makes its own decisions. What it earns and who it hires flow back into the national accounts. The macro economy is only these stories added up." },
 ];

@@ -8,7 +8,9 @@ import { LESSONS, progress, nextLesson } from "./lessons.js";
 import { PORTRAITS } from "./portraits.js";
 
 const STORE = "ozbot.advisors.v1";
-const LEVEL = { urgent: "Needs you", watch: "Watch", good: "Good news", info: "Briefing" };
+const LEVEL = { urgent: "Alert", watch: "Watch", good: "Good news", info: "Briefing" };
+/** "Needs you" is kept for a decision the player really owes (tips.js marks those `needs`); other urgent news is an alert. */
+const levelWord = (t) => (t.needs ? "Needs you" : LEVEL[t.level]);
 const EMOTES = [["bow", "Bow"], ["cheer", "Cheer"], ["argue", "Argue"], ["dance", "Dance"], ["shuffle", "Shuffle"], ["flop", "Faint"]];
 
 export function startAdvisors({ hub, oz, base }) {
@@ -74,21 +76,22 @@ export function startAdvisors({ hub, oz, base }) {
   }
 
   // ------------------------------------------------------------------ the speech bubble
-  function showTip(t, { keepClosed = false } = {}) {
-    st.tip = t; st.tipAt = Date.now(); st.seen.add(t.id);
+  function showTip(t, { keepClosed = false, asked = true } = {}) {
+    st.tip = t; st.tipAt = Date.now(); st.seen.add(t.id); st.asked = asked;
     if (!keepClosed) st.closed = false;
     setWho(t.who, t.mood);
     renderBubble(); renderDock();
   }
   const unread = () => st.tips.filter((t) => !st.seen.has(t.id));
   function renderBubble() {
-    const t = st.tip, hide = !t || st.closed || st.panel || !hub.game;
+    // In Observe nobody is at the desk: the advisers speak only when clicked, so the story card is not covered.
+    const t = st.tip, hide = !t || st.closed || st.panel || !hub.game || (hub.st.observe && !st.asked);
     el.bubble.hidden = hide;
     if (hide) return;
     const a = BY_ID[t.who], more = unread();
     const moot = t.action && t.action.do[0] === "drawer" && hub.st.drawer === t.action.do[1]; // already open
     put(clear(el.bubble),
-      h("div", { class: "who" }, h("span", { text: `${a.name} · ${a.desk}` }), h("span", { class: "lvl " + t.level, text: LEVEL[t.level] })),
+      h("div", { class: "who" }, h("span", { text: `${a.name} · ${a.desk}` }), h("span", { class: "lvl " + t.level, text: levelWord(t) })),
       h("h4", { text: t.title }), h("p", { text: t.text }),
       h("div", { class: "acts" },
         t.action && !moot ? h("button", { class: "go", onclick: () => act(t.action) }, t.action.label) : null,
@@ -141,7 +144,7 @@ export function startAdvisors({ hub, oz, base }) {
     renderDock();
     return [
       h("p", { class: "dim small", text: `What the team makes of ${hub.game.dateLabel}. It changes as the months pass and as you click around the map.` }),
-      list.length ? list.map((t) => item(t.who, [BY_ID[t.who].short, h("span", { class: "lvl " + t.level, text: LEVEL[t.level] })], t.title, t.text,
+      list.length ? list.map((t) => item(t.who, [BY_ID[t.who].short, h("span", { class: "lvl " + t.level, text: levelWord(t) })], t.title, t.text,
         [t.action ? h("button", { onclick: () => act(t.action) }, t.action.label) : null, " ", h("button", { onclick: () => { closePanel(); showTip(t); } }, "Hear it")]))
         : h("p", { text: "A quiet month. Nobody has anything to raise." }),
       h("label", { class: "adv-set" }, h("input", { type: "checkbox", checked: !!mem.quiet, onchange: (e) => { mem.quiet = e.target.checked; save(); } }), "Quiet mode: advisers only speak up when a decision is needed"),
@@ -182,7 +185,7 @@ export function startAdvisors({ hub, oz, base }) {
   function signature() {
     const g = hub.game; if (!g) return "";
     const s = g.snap, sd = hub.st.side;
-    return [g.seed, s.date, s.seats.rba, s.seats.treasurer, s.seats.pendingCash, !!s.budget.pendingBudget, g.budgetDone, s.shocks.length, hub.st.drawer, sd ? sd.type + (sd.key || sd.id || "") : "", hub.st.lens, hub.farm && hub.farm.isOpen, st.panelSeen, g.news(0).length].join("|");
+    return [g.seed, s.date, s.seats.rba, s.seats.treasurer, s.seats.pendingCash, !!s.budget.pendingBudget, g.budgetDone, s.shocks.length, hub.st.drawer, sd ? sd.type + (sd.key || sd.id || "") : "", hub.st.lens, hub.farm && hub.farm.isOpen, st.panelSeen, g.news(0).length, !!hub.st.observe].join("|");
   }
   function refresh(force) {
     const g = hub.game; if (!g) return;
@@ -204,7 +207,7 @@ export function startAdvisors({ hub, oz, base }) {
     const lessonTips = [];
     for (const L of fresh) lessonTips.push({ id: "lesson-done:" + L.id, key: "lesson-done", who: L.who, level: "good", mood: done.size === LESSONS.length ? "dance" : "cheer", title: "Lesson done: " + L.title,
       text: cur ? `Well done. Next: ${cur.title.toLowerCase()}. ${cur.text}` : "That is every lesson. You know your way around the economy now.", action: cur && cur.hint ? cur.hint : { label: "See all lessons", do: ["panel", "lessons"] } });
-    if (cur && !mem.lessonsOff && !fresh.length) lessonTips.push({ id: "lesson:" + cur.id, key: "lesson", who: cur.who, level: "info", mood: "point", title: `Lesson ${LESSONS.indexOf(cur) + 1}: ${cur.title}`, text: cur.text, action: cur.hint || { label: "See all lessons", do: ["panel", "lessons"] } });
+    if (cur && !mem.lessonsOff && !fresh.length && !hub.st.observe) lessonTips.push({ id: "lesson:" + cur.id, key: "lesson", who: cur.who, level: "info", mood: "point", title: `Lesson ${LESSONS.indexOf(cur) + 1}: ${cur.title}`, text: cur.text, action: cur.hint || { label: "See all lessons", do: ["panel", "lessons"] } });
     const urgentN = tips.findIndex((t) => t.level !== "urgent" && !t.key.startsWith("look-"));
     tips.splice(urgentN < 0 ? tips.length : urgentN, 0, ...lessonTips);
     st.tips = tips;
@@ -217,7 +220,8 @@ export function startAdvisors({ hub, oz, base }) {
     if (cand && !st.panel) {
       const pressing = cand.level === "urgent" || cand.key.startsWith("look-") || cand.key === "lesson-done";
       const stale = !st.tip || curGone || Date.now() - st.tipAt > 5000;
-      if (pressing || (!st.closed && stale)) showTip(cand);
+      if (hub.st.observe) { /* watching: nothing pops up by itself; the badge still counts what is unread */ }
+      else if (pressing || (!st.closed && stale)) showTip(cand, { asked: false });
     } else if (curGone && st.tip && !st.tip.id.startsWith("hello-") && Date.now() - st.tipAt > 5000 && !cand) { st.tip = null; }
     renderBubble(); renderDock();
     if (st.panel) renderPanel();
@@ -230,7 +234,9 @@ export function startAdvisors({ hub, oz, base }) {
   // the figures load after the map has settled, so they never slow the first paint
   setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(bootStage, { timeout: 2500 }) : bootStage()), 600);
 
-  const api = { st, refresh, speak, showTip, openPanel, closePanel, act, get stage() { return st.stage; }, get tips() { return st.tips; }, lessons: { done, LESSONS } };
+  /** Escape: close the team panel, or failing that the speech bubble. Returns true when something was closed. */
+  function escape() { if (st.panel) { closePanel(); return true; } if (!el.bubble.hidden) { st.closed = true; renderBubble(); return true; } return false; }
+  const api = { st, refresh, speak, showTip, openPanel, closePanel, act, escape, get stage() { return st.stage; }, get tips() { return st.tips; }, lessons: { done, LESSONS } };
   window.advisors = api;
   return api;
 }

@@ -7,7 +7,9 @@ import { LESSONS, progress, nextLesson } from "../hub/advisors/lessons.js";
 import { TEAM, BY_ID, MOODS } from "../hub/advisors/team.js";
 
 const keys = (list) => list.map((t) => t.key);
-const play = (g, months) => { for (let i = 0; i < months; i++) { const gate = g.gate(); if (gate && gate.seat === "rba") g.decideRate(g.rbaAdvice().rate); if (gate && gate.seat === "treasurer") g.passBudget(); g.step(); } };
+/** Answer whatever a seat owes (a response card with the advised option, a meeting with staff advice, a Budget with no change), then play the month. */
+const answer = (g) => { for (let gate = g.gate(), n = 0; gate && n < 8; gate = g.gate(), n++) { if (gate.shock) g.respond(gate.shock, gate.seat, g.decisions(gate.seat).find((d) => d.key === gate.shock).advice); else if (gate.seat === "rba") g.decideRate(g.rbaAdvice().rate); else g.passBudget(); } };
+const play = (g, months) => { for (let i = 0; i < months; i++) { answer(g); assert.ok(!g.step().blocked, "the month runs"); } };
 
 test("every briefing names a real adviser, a mood they can play, and has plain text", () => {
   const g = new HubGame({ seed: 11, seats: { rba: "player", treasurer: "player" } });
@@ -40,9 +42,47 @@ test("a decision owed comes first, from the adviser whose desk it is", () => {
 
 test("Budget night goes to Keynes", () => {
   const g = new HubGame({ seed: 7, seats: { rba: "auto", treasurer: "player" } });
-  while (!g.gate()) g.step();
+  // a disaster card for the Treasurer may come first: that is not Budget night, and Keynes must not say it is
+  for (let gate = g.gate(); !gate || gate.shock; gate = g.gate()) {
+    if (gate) { assert.ok(!keys(briefings(g)).includes("gate-budget"), "no Budget prompt on a disaster card"); g.respond(gate.shock, gate.seat, "none"); }
+    else g.step();
+  }
+  assert.equal(g.snap.date.slice(5), "04", "the Budget is asked for at the end of April, for May");
   const first = briefings(g)[0];
-  assert.equal(first.key, "gate-budget"); assert.equal(first.who, "keynes");
+  assert.equal(first.key, "gate-budget"); assert.equal(first.who, "keynes"); assert.equal(first.needs, true);
+  assert.match(first.text, /May Budget is due/);
+});
+
+test("a disaster card is never announced as Budget night or a Board meeting", () => {
+  const g = new HubGame({ seed: 7, events: false, seats: { rba: "player", treasurer: "player" } });
+  g.decideRate(4.85); g.step();                       // February, nothing owed
+  g.triggerEvent("cyclone", "severe");
+  assert.equal(g.gate().seat, "treasurer"); assert.ok(g.gate().shock);
+  assert.deepEqual(keys(briefings(g)).filter((k) => k.startsWith("gate-")), []);
+  g.triggerEvent("gfc", "severe");
+  const advised = (seat) => g.decisions(seat).find((d) => d.key === g.gate().shock).advice;
+  while (g.gate() && g.gate().seat === "treasurer") g.respond(g.gate().shock, "treasurer", advised("treasurer"));
+  assert.equal(g.gate().seat, "rba"); assert.ok(g.gate().shock, "the Governor's card");
+  assert.deepEqual(keys(briefings(g)).filter((k) => k.startsWith("gate-")), []);
+});
+
+test("Keynes sizes up a Budget when it is announced and on the day it starts", () => {
+  const g = new HubGame({ seed: 7, events: false, seats: { rba: "auto", treasurer: "player" } });
+  while (!g.gate()) g.step();
+  g.decideFiscal({ purchasesAdj: 0.04, transfersAdj: 0.03, companyTax: 0.2, gst: 0.05 }, "budget");
+  const pend = briefings(g).find((t) => t.key === "budget-pending");
+  assert.equal(pend.level, "watch"); assert.match(pend.text, /very large giveaway/); assert.match(pend.text, /\$\d+bn a year/);
+  let start = null;
+  for (let i = 0; i < 4 && !start; i++) { g.step(); start = briefings(g).find((t) => t.key === "budget-start"); }
+  assert.equal(g.snap.date, "2027-07"); assert.equal(start.level, "urgent"); assert.equal(start.who, "keynes");
+  assert.match(start.text, /1 July/); assert.match(start.text, /more into the economy/);
+  assert.ok(g.news(0).some((n) => n.kind === "explain" && /Budget.*starts today/.test(n.headline)), "the explainer marks the day too");
+  g.step(); assert.ok(!briefings(g).some((t) => t.key === "budget-start"), "said once");
+  // a small Budget is only a briefing
+  const q = new HubGame({ seed: 7, events: false, seats: { rba: "auto", treasurer: "player" } });
+  while (!q.gate()) q.step();
+  q.decideFiscal({ purchasesAdj: 0.003 }, "budget");
+  assert.equal(briefings(q).find((t) => t.key === "budget-pending").level, "info");
 });
 
 test("shocks and rate moves are explained the month they happen", () => {

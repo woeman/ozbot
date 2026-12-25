@@ -4,6 +4,8 @@
 // Pure: commentary(game) reads the month's history and news and returns items to add to the news log.
 // Each rule has a cooldown so the ticker teaches without nagging. State: game.notes (plain data, saved).
 
+import { packageOf, packageWarning, watchList } from "../budget.js";
+
 const COOL = 12;
 const LOAN = 600000;                      // the example mortgage used in the rate explainers
 /** Change in the monthly repayment on a 30-year loan when the rate moves by `d` points from `r`. */
@@ -11,7 +13,7 @@ export function repaymentChange(r, d, loan = LOAN) {
   const pay = (rate) => { const i = rate / 1200; return (loan * i) / (1 - Math.pow(1 + i, -360)); };
   return pay(r + d) - pay(r);
 }
-const money = (x) => "$" + Math.round(Math.abs(x) / 5) * 5;
+const money = (x) => "$" + (Math.round(Math.abs(x) / 5) * 5).toLocaleString("en-AU");
 
 export function commentary(game) {
   const h = game.history, n = h.length; if (n < 3) return [];
@@ -26,19 +28,30 @@ export function commentary(game) {
   // --- a rate change this month: what it means for a household
   const rate = game.lastNews.find((x) => x.kind === "rba" && typeof x.from === "number" && Math.abs(x.to - x.from) > 0.001);
   if (rate) {
-    const d = rate.to - rate.from, pay = repaymentChange(rate.from + 1.9, d);
-    say("rate" + (d > 0 ? "Up" : "Down"), {
+    const d = rate.to - rate.from, pay = repaymentChange(rate.from + 1.9, d), id = "rate" + (d > 0 ? "Up" : "Down");
+    // The first move in a run is explained in full. Later ones in the same direction are added up, at most twice a
+    // year, so a string of cuts does not print the same card every meeting.
+    const run = now.cash - ago(12).cash, again = m - (notes[id] ?? -99) < 18 && Math.sign(run) === Math.sign(d) && Math.abs(run) > Math.abs(d) + 0.01;
+    if (again) {
+      say(id, {
+        headline: `Rates are now ${Math.abs(run).toFixed(2)} points ${run > 0 ? "higher" : "lower"} than a year ago: about ${money(repaymentChange(ago(12).cash + 1.9, run))} a month ${run > 0 ? "more" : "less"} on a $600,000 mortgage`,
+        why: run > 0 ? "Each rise is small, but they add up. This much off household budgets is what slows spending, and it is meant to." : "Each cut is small, but they add up. This much back in household budgets is what lifts spending, and it is meant to.",
+        flow: { from: { lon: 151.21, lat: -33.87 }, to: "capitals", kind: "rate", label: `Cash rate ${rate.to.toFixed(2)}%` },
+      }, 6);
+    } else say(id, {
       headline: `What the rate ${d > 0 ? "rise" : "cut"} means: about ${money(pay)} a month ${d > 0 ? "more" : "less"} on a $600,000 mortgage`,
       why: d > 0 ? "Higher repayments leave households less to spend. Spending slows first, then hiring, and inflation follows down after a year or more. Monetary policy works with long lags." : "Lower repayments leave households more to spend, and borrowing to build or invest gets cheaper. The effect on jobs and prices takes a year or more to arrive.",
       flow: { from: { lon: 151.21, lat: -33.87 }, to: "capitals", kind: "rate", label: `Cash rate ${rate.to.toFixed(2)}%` },
-    }, 4);
+    }, 6);
   }
 
   // --- inflation and the target band
   const cpi = now.cpi, cpi3 = ago(3).cpi;
   if (cpi > 3.05 && cpi3 <= 3.05) say("cpiAbove", { headline: `Inflation is back above the 2 to 3% target, at ${cpi.toFixed(1)}%`, why: "When prices rise faster than the target for long, people start to expect it and build it into wages and prices. The Reserve Bank raises rates to slow spending before that happens." });
   if (cpi < 3 && cpi > 2 && (cpi3 >= 3.05 || cpi3 <= 1.95)) say("cpiInside", { headline: `Inflation is back inside the target band at ${cpi.toFixed(1)}%`, why: "With inflation on target the Reserve Bank can set rates near neutral: neither pushing the economy along nor holding it back." });
-  if (cpi < 1.95 && cpi3 >= 1.95) say("cpiBelow", { headline: `Inflation has slipped below the target band, to ${cpi.toFixed(1)}%`, why: "Very low inflation usually means the economy has room to grow: people who want work cannot find it. That is the case for lower interest rates." });
+  if (cpi < 1.95 && cpi3 >= 1.95) say("cpiBelow", { headline: `Inflation has slipped below the target band, to ${cpi.toFixed(1)}%`, why: nat.outputGap >= 0 || (now.gdpGrowth >= 2.5 && now.unemployment <= ago(6).unemployment)
+    ? "This time it is not weak demand: the economy is growing and hiring. Prices are being held down from the supply side, by things such as a big harvest, cheaper energy or a stronger dollar. Low inflation of that kind tends to pass by itself."
+    : "Very low inflation usually means the economy has room to grow: people who want work cannot find it. That is the case for lower interest rates." });
 
   // --- jobs
   const du = now.unemployment - ago(6).unemployment;
@@ -73,12 +86,27 @@ export function commentary(game) {
   // --- the two seats pulling against each other (the AI Bank reacts to the Treasurer)
   const fiscalNews = game.lastNews.find((x) => x.kind === "treasury" && x.major && !x.response);
   if (fiscalNews && cpi > 3.2 && now.cash >= ago(6).cash && /stimulus|support|payments|spending up|increases in payments/i.test(fiscalNews.headline) && !/withdrawn|tighten|repair/i.test(fiscalNews.headline)) {
-    say("clash", { headline: "Reserve Bank warns that extra government spending is working against it", why: "With inflation above target, more public spending adds to demand just as the Bank is trying to cool it. Rates then have to stay higher for longer. Fiscal and monetary policy work best pulling the same way." }, 18);
+    // when the player is the Governor, the Bank has said nothing: the player is the Bank
+    say("clash", { headline: snap.seats.rba === "player" ? "Extra government spending is working against your interest rates" : "Reserve Bank warns that extra government spending is working against it", why: "With inflation above target, more public spending adds to demand just as the Bank is trying to cool it. Rates then have to stay higher for longer. Fiscal and monetary policy work best pulling the same way." }, 18);
   }
   // --- lags: a year after rates started moving
   const dc = now.cash - ago(12).cash, dcpi = now.cpi - ago(6).cpi;
   if (n > 14 && dc >= 0.75 && dcpi <= -0.4) say("lagUp", { headline: "Last year's rate rises are now showing up: inflation is falling", why: "It takes 12 to 18 months for a change in interest rates to work through spending, jobs and then prices. A central bank has to act on where inflation is heading, not where it is." }, 24);
   if (n > 14 && dc <= -0.75 && now.unemployment < ago(6).unemployment - 0.2) say("lagDown", { headline: "Last year's rate cuts are working: hiring has picked up", why: "Cheaper borrowing lifts spending and building first, then jobs. The full effect of a rate cut takes more than a year." }, 24);
+
+  // --- the day a Budget's measures start (1 July): how big the push or the pull is, and what to watch
+  const bs = notes._budgetStart;
+  if (bs && bs.m === m && game.fiscal) {
+    const levers = game.fiscal(), gdp = game.gdp ? game.gdp() : 2900, vals = Object.fromEntries(levers.map((l) => [l.key, l.current]));
+    const pk = packageOf(levers.map((l) => ({ ...l, current: bs.from[l.key] ?? l.current })), vals, {}, gdp);
+    if (pk.items.length && Math.abs(pk.push) >= 0.3) {
+      const stance = levers.filter((l) => l.signed).reduce((a, l) => a + (l.current - l.base) * l.scale, 0), warn = packageWarning(pk, stance, nat);
+      out.push({ kind: "explain", source: "Explainer", icon: "💡", major: pk.size !== "small",
+        headline: `The Budget starts today: ${pk.push > 0 ? "about " + Math.abs(pk.push).toFixed(1) + "% of GDP more goes into the economy this year" : "about " + Math.abs(pk.push).toFixed(1) + "% of GDP comes out of the economy this year"}`,
+        why: `${pk.items.map((i) => i.text).join("; ")}. ${warn || watchList(pk).slice(0, 2).join(" ")}`,
+        flow: { from: { lon: 149.13, lat: -35.31 }, to: "capitals", kind: "money", label: "Budget measures start" } });
+    }
+  }
 
   return out;
 }
