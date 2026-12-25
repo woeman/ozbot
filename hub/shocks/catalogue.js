@@ -604,7 +604,7 @@ export const ENGINE_OTHERS = {
   eurozone_crisis: { tone: "bad", meter: { leverage: 0.1 } }, emerging_crisis: { tone: "bad", meter: { leverage: 0.1 } },
   world_rates_up: { tone: "bad" }, world_inflation: { tone: "bad", mag: 0.6 }, oil_shock: { tone: "bad", mag: 0.45 }, energy_crisis: { tone: "bad", rate: 0.4, mag: 0.3 },
   shipping_disruption: { tone: "bad" }, supply_chain_fragmentation: { tone: "bad" },
-  lng_boom: { tone: "good", place: GLAD }, lithium_boom: { tone: "good", place: PIL }, gold_rally: { tone: "good", place: KAL },
+  lng_boom: { tone: "good", place: GLAD, item: { lng: 25 } }, lithium_boom: { tone: "good", place: PIL, item: { lithium: 40 } }, gold_rally: { tone: "good", place: KAL, item: { gold: 25 } },
   iron_ore_supply: { tone: "bad", place: PIL, meter: { capacity: 0.3 } }, insurance_retreat: { tone: "bad" },
   confidence_collapse: { tone: "bad" }, business_optimism: { tone: "good", place: SYD }, wealth_boom: { tone: "good", place: SYD, meter: { leverage: 0.12 } },
   share_crash: { tone: "bad", place: SYD, meter: { leverage: 0.08 } }, student_exodus: { tone: "bad", place: MEL }, tourism_surge: { tone: "good", place: CNS },

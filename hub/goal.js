@@ -4,17 +4,20 @@
 // The numbers (set 2026-12-04, jobs test and landslide moved 2026-12-25 after balance pass 2 and a playtest):
 //   a "good month"  = inflation inside the Reserve Bank's 2 to 3% band, unemployment at 5.5% or lower, and
 //                     Commonwealth debt at or under 45% of GDP, all as the top bar shows them (one decimal).
-//   the campaign    = January 2027 to the election in May 2030 (40 months). Deliver 12 good months to be returned;
-//                     24 is a landslide. The jobs test was 5.0%, which is where unemployment settles while
-//                     inflation is being brought down (median 5.04% over 16 autopilot games, 10th to 90th
-//                     percentile 4.7 to 5.4), so the result turned on a 0.1 point margin nobody could see: a
-//                     Treasurer who changed nothing was returned in 3 games of 16, and a playtester scored 0.
-//                     At 5.5% sensible play is returned in 13 or 14 games of 16 (autopilot median 21 good months,
-//                     a do-nothing Treasurer 20) and a landslide in about 6 of 16. Bad luck or bad play still loses.
+//   the campaign    = January 2027 to the election in May 2030 (40 months). Deliver 18 good months to be returned;
+//                     28 is a landslide. History: the jobs test was 5.0%, which is where unemployment settles
+//                     while inflation is being brought down (median 5.04% over 16 autopilot games), so the result
+//                     turned on a 0.1 point margin nobody could see and a playtester who followed the advice
+//                     scored 0. The target was 12 months when inflation took until 2029 to reach the band; since
+//                     balance pass 2 it gets there in 2028. Measured over 16 games with random events on:
+//                     autopilot, staff advice at every meeting and a do-nothing Treasurer are each returned
+//                     in 13 of 16 (median 25 good months, a landslide in 6 or 7); a hawkish or dovish pairing in
+//                     10 or 11; a Governor who never moves the rate in 1; one who over-steers in none. So
+//                     sensible play usually wins, neglect loses, and a rough world can still beat you.
 //                     Inflation starts near 4% and the easy way to wring it out costs jobs: that is the puzzle.
 //                     Debt starts at 35% and only threatens 45% if you spend hard, so it is a guard rail.
 //   the sandbox     = no finish line: keep a run of good months going, and beat your longest run.
-export const GOAL = { band: [2, 3], maxUnemployment: 5.5, maxDebt: 45, need: 12, landslide: 24, start: "2027-01", election: "2030-05", run: 12 };
+export const GOAL = { band: [2, 3], maxUnemployment: 5.5, maxDebt: 45, need: 18, landslide: 28, start: "2027-01", election: "2030-05", run: 12 };
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const ym = (d) => +d.slice(0, 4) * 12 + (+d.slice(5, 7) - 1);

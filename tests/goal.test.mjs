@@ -21,28 +21,28 @@ test("a good month needs all three: inflation in the band, unemployment at 5.5% 
 test("the campaign counts good months up to the election and says where you stand", () => {
   const start = goalState([row("2027-01", 3.9, 4.85)]);
   assert.equal(start.mode, "campaign"); assert.equal(start.good, 0); assert.equal(start.monthsLeft, 40);
-  assert.equal(start.status, "warn"); assert.match(start.label, /0 of 12 good months · 40 months to the election/);
+  assert.equal(start.status, "warn"); assert.match(start.label, /0 of 18 good months · 40 months to the election/);
   assert.match(start.note, /inflation 3\.9% is above the band/);
 
-  const mid = goalState(series(10, (i) => (i >= 5 ? [2.6, 4.7] : [3.6, 4.7])));
-  assert.equal(mid.good, 6); assert.equal(mid.status, "ok"); assert.equal(mid.value, 0.5); assert.equal(mid.streak, 6);
+  const mid = goalState(series(13, (i) => (i >= 5 ? [2.6, 4.7] : [3.6, 4.7])));
+  assert.equal(mid.good, 9); assert.equal(mid.status, "ok"); assert.equal(mid.value, 0.5); assert.equal(mid.streak, 9);
 
-  const met = goalState(series(20, (i) => (i >= 5 ? [2.6, 4.7] : [3.6, 4.7])));
-  assert.equal(met.good, 16); assert.equal(met.status, "won"); assert.equal(met.over, false); assert.equal(met.value, 1);
+  const met = goalState(series(24, (i) => (i >= 5 ? [2.6, 4.7] : [3.6, 4.7])));
+  assert.equal(met.good, 20); assert.equal(met.status, "won"); assert.equal(met.over, false); assert.equal(met.value, 1);
 
   const late = goalState(series(34, () => [3.6, 4.7]));       // 6 months left, none banked
   assert.equal(late.status, "lost"); assert.match(late.note, /not enough months left/);
-  const tight = goalState(series(26, () => [3.6, 4.7]));      // 14 months left for 12
+  const tight = goalState(series(20, () => [3.6, 4.7]));      // 20 months left for 18
   assert.equal(tight.status, "bad");
 });
 
 test("the election is called in May 2030 and months after it do not count", () => {
-  const win = goalState(series(46, (i) => (i > 16 ? [2.5, 4.9] : [3.5, 5.2])));
-  assert.equal(win.over, true); assert.equal(win.result, "landslide"); assert.equal(win.good, 24);
-  const ok = goalState(series(40, (i) => (i > 26 ? [2.5, 4.9] : [3.5, 5.2])));
-  assert.equal(ok.result, "returned"); assert.equal(ok.good, 14); assert.equal(ok.status, "won");
+  const win = goalState(series(46, (i) => (i > 12 ? [2.5, 4.9] : [3.5, 5.2])));
+  assert.equal(win.over, true); assert.equal(win.result, "landslide"); assert.equal(win.good, 28);
+  const ok = goalState(series(40, (i) => (i > 20 ? [2.5, 4.9] : [3.5, 5.2])));
+  assert.equal(ok.result, "returned"); assert.equal(ok.good, 20); assert.equal(ok.status, "won");
   const out = goalState(series(40, (i) => (i > 34 ? [2.5, 4.9] : [3.5, 5.2])));
-  assert.equal(out.result, "out"); assert.equal(out.status, "lost"); assert.match(out.label, /Voted out · 6 of 12/);
+  assert.equal(out.result, "out"); assert.equal(out.status, "lost"); assert.match(out.label, /Voted out · 6 of 18/);
 });
 
 test("a goal can start part-way through a game, and the sandbox scores a run", () => {
@@ -71,5 +71,5 @@ test("the scorecard lights and the seat goals read the live game, and the goal s
   assert.equal(c.goal().mode, "campaign"); assert.equal(c.goal().monthsLeft, 40);
   const old = c.serialize(); delete old.goal;                                         // a save from before the goal existed
   assert.equal(HubGame.load(old).goal().mode, "campaign");
-  assert.equal(GOAL.need, 12);
+  assert.equal(GOAL.need, 18);
 });

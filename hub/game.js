@@ -223,6 +223,7 @@ export class HubGame {
     this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
     this._mountainMonth(); // and so does the developer at Jindabyne
     this._stationMonth(); // and the station on the Barkly
+    this.eco.liveExportEvents = this.shocks.on;   // "events off" also quietens the live-export trade's own trouble
     this.shocks.month(this.eco); // the world rolls its dice for the month about to be played
     this.managers.month(this.eco, this.shocks); // and the stand-in managers of the unconnected businesses react and report
     this.snap = this.eco.advanceMonth();

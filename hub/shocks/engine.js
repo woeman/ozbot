@@ -246,6 +246,8 @@ export class ShockEngine {
       placeId: null, place: "Australia", state: "national", lon: o.place?.lon ?? null, lat: o.place?.lat ?? null, radiusKm: 140, heading: null, startM: m, months, sites: [], beats: [], resp: {}, engineOther: true };
     if (o.from) rec.flowFrom = o.from;
     eco.injectShock({ id: ev.id, mag, months, severity: rec.tier, supply: !!ev.effects.cost && !ev.effects.confC });
+    // a boom named after one commodity moves that commodity's own price, not only the basket (item: % at full size)
+    for (const [item, pct] of Object.entries(o.item || {})) eco.commodityShock(item, pct * Math.min(1.5, mag), months);
     const chain = chainFor(ev);
     Object.assign(eco.ms.news[eco.ms.news.length - 1], { key: rec.key, icon: rec.icon, tone: o.tone, tier: rec.tier, chain, lon: rec.lon, lat: rec.lat, shock: ev.id, source: "World" });   // (reach)
     if (!eco.ms.news[eco.ms.news.length - 1].why) eco.ms.news[eco.ms.news.length - 1].why = whyFor(ev);

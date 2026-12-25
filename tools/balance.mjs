@@ -6,6 +6,7 @@
 //   node tools/balance.mjs --years 60 --seeds 30 --scenario observe,quiet
 //   node tools/balance.mjs --json out.json       also write the numbers to a file
 //   node tools/balance.mjs --impulse             policy experiments: what a rate rise or a spending rise does
+//   node tools/balance.mjs --impulse --bp passThrough=0.05   try an economy setting (BALANCE_PARAMS) without rebuilding
 //   node tools/balance.mjs --check               exit 1 if the Observe scenario is outside the bands in the targets file
 //
 // Numbers are sampled at the end of each quarter, like the published data. "first 4y" is the campaign
@@ -13,12 +14,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { HubGame } from "../hub/game.js";
 import { TUNE } from "../hub/shocks/engine.js";
+import { BALANCE_PARAMS } from "../vendor/ozbot-economy.mjs";
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf("--" + name); return i < 0 ? dflt : args[i + 1]; };
 const has = (name) => args.includes("--" + name);
 const YEARS = +opt("years", 40), SEEDS = +opt("seeds", 12);
 for (const kv of (opt("tune", "") || "").split(",").filter(Boolean)) { const [k, v] = kv.split("="); TUNE[k] = +v; }
+for (const kv of (opt("bp", "") || "").split(",").filter(Boolean)) { const [k, v] = kv.split("="); BALANCE_PARAMS[k] = +v; }
 const TARGETS = JSON.parse(readFileSync(new URL("./balance-targets.json", import.meta.url), "utf8"));
 
 // ------------------------------------------------------------------ players
