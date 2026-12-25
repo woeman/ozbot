@@ -55,10 +55,47 @@ npm test               # the seat rules (node)
 npm run test:browser   # plays both seats in a real browser; SHOTS=shots saves screenshots
 npm run test:advisers  # the advisory team in a real browser (slow without a graphics card)
 node tools/calibrate-shocks.mjs 60 6 standard   # 60 years, 6 seeds: output gap, debt and event counts with and without shocks
+npm run balance        # 13 play styles x 40 years x 12 games against real Australian figures (about 8 minutes)
+npm run balance -- --scenario observe --check   # fails if autopilot drifts outside the bands in tools/balance-targets.json
+npm run balance -- --impulse                    # what a rate rise and a spending rise do, as a controlled experiment
 ```
 
 The fonts (Cinzel and Alegreya Sans) load from Google Fonts when online and fall back to system fonts
 offline. They will be bundled when the desktop app is packaged.
+
+## How believable the economy is
+
+`tools/balance.mjs` plays long games with nobody at the controls and with different kinds of player, and
+sets the result beside Australia from 1993 to 2019 (`tools/balance-targets.json`, built from the RBA series
+in the project's reference data). On autopilot with events on, 40 years x 16 games, December 2026:
+
+| | Before | Now | Australia |
+|---|---|---|---|
+| Growth, how much it varies (sd, points) | 1.66 | 1.24 | 1.07 |
+| Quarters with the economy smaller than a year before | 10.4% | 4.2% | 2.2% |
+| Recessions a decade | 2.0 | 1.1 | 0.3 |
+| Inflation, average and range | 2.6, -2.1 to 8.6 | 2.5, -0.1 to 5.9 | 2.5, -0.3 to 6.1 |
+| Unemployment, average | 5.2 | 4.9 | 6.3 (4 to 4.5 lately) |
+| Current account in the first four years, % of GDP | +0.8 | -0.9 | -4.1 |
+| Government debt after 40 years, % of GDP | 43 to 157 | 36 to 65 | |
+| The dollar, range in US cents | 55 to 84 | 53 to 95 | 49 to 107 |
+
+Still rough, in order of how much it matters for teaching:
+
+1. **Interest rates bite too hard.** One point on the cash rate for two years costs about 1.7% of GDP and
+   0.9 points of unemployment. The Reserve Bank's own model says 0.5 to 0.8% and 0.3 to 0.4 points. The direction
+   and timing are right; the size is two to three times too big. Inflation also still starts
+   to move in the first months, where the real thing takes a year. Fixing it properly means changing the
+   engine's household and housing modules.
+   The campaign goal is 18 good months with unemployment at 5.5% or lower (it was 12 months at 5.0%, exactly
+   where unemployment settles, so the result was a coin flip). Sensible play is returned in 10 to 13 games
+   of 16; a Governor who never moves the rate in 1.
+2. **Extreme play runs away.** Maximum spending at a 0.1% cash rate gives 30% inflation; maximum cuts at 10%
+   gives 17% unemployment. Nothing stops it or ends the game.
+3. **Trend growth is 2% a year**, where Australia averaged 3.2%, so the same size of shock is more likely
+   to show up as a recession.
+4. **The current account** starts in deficit, as it should, but drifts into surplus over decades.
+5. **The dollar and unemployment** still move less than the real ones.
 
 ## The advisers
 

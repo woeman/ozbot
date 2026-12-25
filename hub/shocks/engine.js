@@ -29,8 +29,17 @@ const CANBERRA = { lon: 149.13, lat: -35.31 }, MARTIN_PLACE = { lon: 151.21, lat
 const CAPITALS = [{ lon: 151.21, lat: -33.87 }, { lon: 144.96, lat: -37.81 }, { lon: 153.02, lat: -27.47 }, { lon: 115.86, lat: -31.95 }, { lon: 138.6, lat: -34.93 }, { lon: 147.33, lat: -42.88 }, { lon: 130.84, lat: -12.46 }, { lon: 149.13, lat: -35.31 }];
 const ENSO_NAME = { "-1": "La Niña", 0: "neutral", 1: "El Niño" };
 
-/** Balance knobs (cal). good: multiplier on good-news rates, tuned so good and bad roughly cancel over decades. */
-export const TUNE = { good: 1.6, bad: 0.85, others: 1, othersBad: 0.6, othersBadMag: 0.7, drought: 1, catalogue: 1, respond: 1 };
+/**
+ * Balance knobs (cal), set by the December 2026 balance pass with tools/balance.mjs.
+ *   others         how often the engine's "world" events fire, against the engine's own odds. At 1 a game saw
+ *                  about twelve a decade and two recessions a decade (Australia had one in 33 years); 0.35 gives
+ *                  about four a decade.
+ *   good, bad      multipliers on good-news and bad-news rates. good was 1.6 to offset the weight of bad
+ *                  events; with the oversized events cut down (ENGINE_OTHERS.mag) it is no longer needed.
+ *   othersBadMag, othersGoodMag   size of world events.
+ *   skip           calibration only: catalogue ids to leave out.
+ */
+export const TUNE = { good: 1, bad: 0.85, others: 0.35, othersBad: 0.6, othersBadMag: 0.7, othersGoodMag: 1, drought: 1, catalogue: 1, respond: 1 };
 
 const fill = (text, rec) => text.replace(/\{place\}/g, rec.place).replace(/\{name\}/g, rec.name || "").replace(/\{state\}/g, STATE_NAME[rec.state] || "the country").replace(/\{title\}/g, theTitle(rec.title))
   .replace(/\b([Tt]he) the\b/g, "$1").replace(/^[a-z]/, (c) => c.toUpperCase()).replace(/(\. )the /g, (m0, a) => a + "The ");
@@ -136,6 +145,7 @@ export class ShockEngine {
     const s = this.s;
     for (const def of SHOCKS) {
       if (def.scripted) continue;
+      if (TUNE.skip && TUNE.skip.includes(def.id)) continue;   // calibration only
       for (const pl of def.places) {
         if (s.active.some((r) => r.id === def.id && r.placeId === pl.id && ctx.m < r.startM + r.months + 2)) continue;
         const tone = def.tone === "good" ? TUNE.good : TUNE.bad;
@@ -177,7 +187,7 @@ export class ShockEngine {
       const tone = (o.rate ?? 1) * (o.tone === "good" ? TUNE.good : o.tone === "bad" ? TUNE.othersBad * (ctx.mult < 1 ? 0.75 : ctx.mult > 1 ? 1.2 : 1) : 1);
       if (u(this.seed, "other:" + ev.id, ctx.m) >= (ev.prob / 3) * tone * TUNE.others) continue;
       if (o.tone === "bad" && (liveBad >= 3 || ctx.m < s.breatherUntil)) continue;
-      const mag = +(between(ev.mag[0], ev.mag[1], this.seed, "omag:" + ev.id, ctx.m) * (o.tone === "bad" ? TUNE.othersBadMag * (ctx.mult > 1 ? 1.2 : 1) : 1)).toFixed(2);
+      const mag = +(between(ev.mag[0], ev.mag[1], this.seed, "omag:" + ev.id, ctx.m) * (o.mag ?? 1) * (o.tone === "bad" ? TUNE.othersBadMag * (ctx.mult > 1 ? 1.2 : 1) : o.tone === "good" ? TUNE.othersGoodMag : 1)).toFixed(2);
       const months = 3 * Math.round(between(ev.dur[0], ev.dur[1], this.seed, "odur:" + ev.id, ctx.m));
       started.push(this._startOther(eco, ev, o, mag, months, ctx.m));
     }
@@ -236,6 +246,8 @@ export class ShockEngine {
       placeId: null, place: "Australia", state: "national", lon: o.place?.lon ?? null, lat: o.place?.lat ?? null, radiusKm: 140, heading: null, startM: m, months, sites: [], beats: [], resp: {}, engineOther: true };
     if (o.from) rec.flowFrom = o.from;
     eco.injectShock({ id: ev.id, mag, months, severity: rec.tier, supply: !!ev.effects.cost && !ev.effects.confC });
+    // a boom named after one commodity moves that commodity's own price, not only the basket (item: % at full size)
+    for (const [item, pct] of Object.entries(o.item || {})) eco.commodityShock(item, pct * Math.min(1.5, mag), months);
     const chain = chainFor(ev);
     Object.assign(eco.ms.news[eco.ms.news.length - 1], { key: rec.key, icon: rec.icon, tone: o.tone, tier: rec.tier, chain, lon: rec.lon, lat: rec.lat, shock: ev.id, source: "World" });   // (reach)
     if (!eco.ms.news[eco.ms.news.length - 1].why) eco.ms.news[eco.ms.news.length - 1].why = whyFor(ev);
@@ -453,7 +465,7 @@ export class ShockEngine {
     } else {
       const ev = ENGINE_EVENT_BY_ID[id], o = ENGINE_OTHERS[id];
       if (!ev || !o) throw new Error("Unknown event: " + id);
-      rec = this._startOther(eco, ev, o, 1, 3 * Math.round((ev.dur[0] + ev.dur[1]) / 2), m);
+      rec = this._startOther(eco, ev, o, o.mag ?? 1, 3 * Math.round((ev.dur[0] + ev.dur[1]) / 2), m);
     }
     this.resolveAuto(eco);
     return rec;

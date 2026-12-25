@@ -151,7 +151,7 @@ test("forty years on autopilot: plenty happens, nothing breaks, debt stays sane"
   }
   const c = g.shocks.s.counts, n = g.snap.national;
   assert.ok((c["bushfire:minor"] || 0) > 10 && (c["cyclone:minor"] || 0) > 10 && (c["flood:major"] || 0) >= 2, JSON.stringify(c));
-  assert.ok((c["other:good"] || 0) >= 10 && (c["other:bad"] || 0) >= 5);
+  assert.ok((c["other:good"] || 0) >= 3 && (c["other:bad"] || 0) >= 2, JSON.stringify(c));   // world events: about four a decade since the balance pass
   assert.ok(Number.isFinite(n.cpi) && n.cpi > -2 && n.cpi < 12 && n.unemployment > 2 && n.unemployment < 14, JSON.stringify(n));
   assert.ok(g.snap.budget.debtGDP < 110, "debt " + g.snap.budget.debtGDP);
   assert.ok(g.news(0).some((x) => x.kind === "explain"), "the explainer has spoken");
