@@ -17,8 +17,9 @@ import { OzUI } from "../theme/oz-ui.js";
 import { GOAL, scorecard } from "../goal.js";
 import { createGoalBar, mountRadio, showElection } from "./chrome.js";
 import { createOverview } from "./overview.js";
+import { createSaveStore } from "../save/store.js";
+import { sealSave } from "../save/pack.js";
 
-const SAVE_KEY = "ozbot.hub.autosave.v1";
 const SPEEDS = [{ label: "1×", ms: 3000 }, { label: "2×", ms: 1200 }, { label: "4×", ms: 400 }];
 
 // Headline numbers on the top bar. `chart` names the history series behind each one.
@@ -74,8 +75,27 @@ export function startHub(oz) {
   function toast(msg, ms = 3200) { el.toast.textContent = msg; el.toast.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => (el.toast.style.opacity = 0), ms); }
   const snap = () => st.game.snap;
   const gate = () => st.game.gate();
-  function autosave() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(st.game.serialize())); } catch (e) { /* storage full or blocked: the file save still works */ } }
-  function readAutosave() { try { const t = localStorage.getItem(SAVE_KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
+  // The autosave (hub/save/store.js). Nothing is written until the last autosave has been read, so a slow read cannot be overwritten.
+  // Nor is the stand-in game behind the welcome card ever written: only a game someone started, resumed or loaded.
+  const store = createSaveStore();
+  function saveResult(r) {
+    if (r && r.ok) { st.saveFailed = false; return; }
+    if (!st.saveFailed) toast("This browser would not store the autosave. Use Save to file in the menu to keep your game.", 7000);
+    st.saveFailed = true;
+  }
+  function autosave() {
+    if (!st.game || !st.booted || st.placeholder) return;
+    let save; try { save = st.game.serialize(); } catch (e) { console.warn(e); return; }
+    store.write(save).then(saveResult, (e) => { console.warn(e); saveResult(null); });
+  }
+  /** The page is closing or going into the background for good: the write must be on its way before this returns. */
+  function autosaveClosing() {
+    if (!st.game || !st.booted || st.placeholder) return;
+    const mark = st.game.seed + ":" + snap().date, t = Date.now();
+    if (st.closingMark === mark && t - st.closingAt < 1000) return;   // pagehide and beforeunload both fire: once is enough
+    st.closingMark = mark; st.closingAt = t;
+    try { store.writeClosing(st.game.serialize()); } catch (e) { /* nothing more can be done as the page goes */ }
+  }
 
   // ------------------------------------------------------------------ clock
   function setPlaying(on) {
@@ -476,6 +496,9 @@ export function startHub(oz) {
   function newGame(opts) {
     const seed = opts.seed ?? (Date.now() % 1000000);
     adopt(new HubGame({ seed, seats: opts.seats, difficulty: opts.difficulty, events: opts.events, mode: opts.mode }));
+    st.placeholder = false;
+    // "?new" has done its job. Left in the address, a reload or the Back button would ask for a new game again.
+    try { const u = new URL(location.href); if (u.searchParams.has("new")) { u.searchParams.delete("new"); history.replaceState(history.state, "", u); } } catch (e) { /* the address stays as it is */ }
     autosave();
   }
   function adopt(game) {
@@ -492,14 +515,14 @@ export function startHub(oz) {
     const g = gate(); if (g && g.shock) sx.ask(); else if (g) openDrawer(g.seat);
   }
   function saveFile() {
-    const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(st.game.serialize())], { type: "application/json" })), download: `ozbot-${snap().date}.json` });
+    const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(sealSave(st.game.serialize()))], { type: "application/json" })), download: `ozbot-${snap().date}.json` });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast("Game saved to your downloads folder.");
   }
   function loadFile() {
     const inp = h("input", { type: "file", accept: ".json,application/json" });
     inp.addEventListener("change", async () => {
-      try { adopt(HubGame.load(JSON.parse(await inp.files[0].text()))); autosave(); toast(`Loaded. It is ${st.game.dateLabel}.`); }
+      try { adopt(HubGame.load(JSON.parse(await inp.files[0].text()))); st.placeholder = false; autosave(); toast(`Loaded. It is ${st.game.dateLabel}.`); }
       catch (e) { toast("That file is not an OzBot save this version can read."); }
     });
     inp.click();
@@ -533,15 +556,24 @@ export function startHub(oz) {
     if (e.key === " " && !(e.target instanceof HTMLButtonElement) && !e.repeat) { e.preventDefault(); spaceClick(); }
     if (e.key === "Escape") { if (st.menu) { st.menu = false; renderMenu(); } else if (sx.escape()) { /* closed a popup */ } else if (st.side) closeSide(); else if (st.drawer) closeDrawer(); }
   }, true);
-  window.addEventListener("beforeunload", () => { if (st.game) autosave(); });
+  window.addEventListener("beforeunload", autosaveClosing);
+  window.addEventListener("pagehide", autosaveClosing);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") autosave(); });
   window.addEventListener("resize", () => { if (st.side?.type === "chart") renderSide(); });
 
   // ------------------------------------------------------------------ boot
   const params = new URLSearchParams(location.search);
-  const saved = params.has("new") ? null : readAutosave();
-  let resumed = false;
-  if (saved) { try { adopt(HubGame.load(saved)); resumed = true; toast(`Welcome back. It is ${st.game.dateLabel}. Press Play to carry on.`, 5000); } catch (e) { /* an old or broken save: start fresh */ } }
-  if (!resumed) { adopt(new HubGame({ seed: +params.get("seed") || 2027, events: !params.has("quiet") })); showWelcome(false); }
+  // A game is on the board at once, so nothing on the page ever finds the hub empty; the autosave, read in the
+  // background, replaces it a moment later. The welcome card waits for that answer so it cannot flash up first.
+  adopt(new HubGame({ seed: +params.get("seed") || 2027, events: !params.has("quiet") })); st.placeholder = true;
+  function boot(saved) {
+    let resumed = false;
+    if (saved) { try { adopt(HubGame.load(saved)); st.placeholder = false; resumed = true; toast(`Welcome back. It is ${st.game.dateLabel}. Press Play to carry on.`, 5000); } catch (e) { /* an old or broken save: start fresh */ } }
+    if (!resumed) showWelcome(false);
+    st.booted = true;
+    return resumed;
+  }
+  const loaded = params.has("new") ? Promise.resolve(boot(null)) : store.read().then(boot, () => boot(null));
 
   // Jindabyne's engine is big, so it loads once the map is up. Months played before it arrives are caught up.
   loadMountainEngine().then(
@@ -549,5 +581,5 @@ export function startHub(oz) {
     (err) => { console.warn(err); st.engineFailed = true; if (st.game) { st.game.mountainFailed = true; if (st.side?.type === "site") renderSide(); } });
 
   // for tests and the console
-  window.hub = { st, strip, farm, mountain, station, fx, sx, overview, goalBar, radio, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { st, store, loaded, strip, farm, mountain, station, fx, sx, overview, goalBar, radio, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }
