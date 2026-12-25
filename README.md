@@ -82,14 +82,14 @@ in the project's reference data). On autopilot with events on, 40 years x 16 gam
 
 Still rough, in order of how much it matters for teaching:
 
-1. **Interest rates bite too hard.** One point on the cash rate for two years costs about 1.7% of GDP and
-   0.9 points of unemployment. The Reserve Bank's own model says 0.5 to 0.8% and 0.3 to 0.4 points. The direction
-   and timing are right; the size is two to three times too big. Inflation also still starts
-   to move in the first months, where the real thing takes a year. Fixing it properly means changing the
-   engine's household and housing modules.
+1. **Interest rates were biting too hard; this is now close.** One point on the cash rate for two years costs
+   about 0.8% of GDP and 0.45 points of unemployment (it was 1.7% and 0.9). The Reserve Bank's own model says
+   0.5 to 0.8% and 0.3 to 0.4 points. This uses three switches inside the Commonwealth engine that only OzBot
+   turns on (balance pass 3; games saved before it keep their old settings). Inflation still falls about twice
+   as far as the Bank's model says, and still starts to move in the first months, where the real thing takes a year.
    The campaign goal is 18 good months with unemployment at 5.5% or lower (it was 12 months at 5.0%, exactly
-   where unemployment settles, so the result was a coin flip). Sensible play is returned in 10 to 13 games
-   of 16; a Governor who never moves the rate in 1.
+   where unemployment settles, so the result was a coin flip). Sensible play is returned in 10 to 12 games
+   of 16; a Governor who never moves the rate in 4.
 2. **Extreme play runs away.** Maximum spending at a 0.1% cash rate gives 30% inflation; maximum cuts at 10%
    gives 17% unemployment. Nothing stops it or ends the game.
 3. **Trend growth is 2% a year**, where Australia averaged 3.2%, so the same size of shock is more likely

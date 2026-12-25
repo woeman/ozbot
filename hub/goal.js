@@ -14,6 +14,8 @@
 //                     in 13 of 16 (median 25 good months, a landslide in 6 or 7); a hawkish or dovish pairing in
 //                     10 or 11; a Governor who never moves the rate in 1; one who over-steers in none. So
 //                     sensible play usually wins, neglect loses, and a rough world can still beat you.
+//                     Re-measured after balance pass 3 (a rate rise about half as strong): sensible play is
+//                     returned in 10 to 12 of 16, a Governor who never moves in 4, one who over-steers in 2.
 //                     Inflation starts near 4% and the easy way to wring it out costs jobs: that is the puzzle.
 //                     Debt starts at 35% and only threatens 45% if you spend hard, so it is a guard rail.
 //   the sandbox     = no finish line: keep a run of good months going, and beat your longest run.
