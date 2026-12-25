@@ -50,7 +50,10 @@ export class Mountain {
   ensure(snap) {
     if (!this.api) return;
     if (!this.open) { this.S = this.api.openCompany(this.ctx, { seed: this.seed + 104729 * this.generation, economy: this._read(snap) }); return; }
-    if (this.mode !== "player" && this._date() !== snap.date) this._reopen(snap); // a save from another calendar: start again rather than guess
+    if (this.mode !== "player" && this._date() !== snap.date) { this._reopen(snap); return; } // a save from another calendar: start again rather than guess
+    // Show this month's rates on the Jindabyne panel now, not after the month has run (the month step sets the same
+    // two numbers again from the economy it is handed, so the books are unchanged).
+    if (this.mode !== "player" && this.api.previewEconomy) this.api.previewEconomy(this._live(), this._read(snap));
   }
   _reopen(snap) { this.generation++; this.S = this.raw = null; this.report = null; this.backlog = []; this.ensure(snap); }
   _auto(snap) {

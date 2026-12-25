@@ -88,7 +88,7 @@ export function createFarmScreen(hooks) {
     const d = e.data, game = hooks.game(); if (!d || typeof d !== "object" || !d.kd) return;
     try {
       if (d.kd === "ready") { clearTimeout(slow); box.classList.add("ready"); post({ oz: "init", state: game.farmOpen() }); }
-      else if (d.kd === "month-request") { const r = game.farmMonthRequest(); post(r.ok ? { oz: "month", economy: r.economy } : { oz: "blocked", reason: r.reason }); }
+      else if (d.kd === "month-request") { const r = game.farmMonthRequest(); post(r.ok ? { oz: "month", economy: r.economy } : { oz: "blocked", reason: r.reason, economy: r.economy }); }
       else if (d.kd === "state") game.farmState(d.state);
       else if (d.kd === "month-done") { const r = game.farmMonthDone(d.state, d.report); setInfo(); hooks.afterMonth(r); }
       else if (d.kd === "exit") close();
