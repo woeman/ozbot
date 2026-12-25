@@ -130,6 +130,13 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   assert.equal(await reopen(), true);
   assert.equal(await page.evaluate(() => window.hub.game.snap.date), long.date, `a 60-year game (${long.plain} characters as plain JSON) resumes`);
 
+  // opening a "?new" address and leaving again without starting a game leaves the saved game alone
+  await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new");
+  await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
+  assert.equal(await page.evaluate(() => window.hub.loaded), false);
+  assert.equal(await reopen(), true, "the saved game is still there after a visit to ?new");
+  assert.equal(await page.evaluate(() => window.hub.game.snap.date), long.date);
+
   // ---- milestone 5: shocks, response cards, map effects, Observe mode
   await page.goto("file://" + path.resolve(__dirname, "..", "index.html") + "?new&seed=7");
   await page.waitForFunction(() => window.hub && window.oz && window.oz.ready, null, { timeout: 120000 });
