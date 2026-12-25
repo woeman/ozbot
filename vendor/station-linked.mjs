@@ -84,7 +84,7 @@ var CONCEPTS = {
   "contracts": ["Law and ethics", "Contracts are binding", "A contract creates enforceable obligations. If you cannot perform, you usually owe the other party their loss.", "If you cannot fill a boat contract, you pay a washout: the amount the spot price has risen over the contract price on each steer, plus a handling charge."],
   "csr": ["Law and ethics", "Corporate social responsibility", "The idea that businesses should act on their social and environmental impacts, not only legal minimums.", "Cattle dying at a dry trough costs you reputation as well as stock. Joining the baiting run or building a wash-down bay costs money, but buyers, neighbours and your reputation reward it."],
   "natural-capital": ["Law and ethics", "Natural capital", "Natural assets like soil, water and vegetation provide a stream of economic value and can be run down or built up.", "Each paddock has a land condition score. Overgrazing or late fires run it down, so it grows less feed. Spelling country and early burning build it up."],
-  "carbon-markets": ["Law and ethics", "Carbon credits", "Tradeable certificates for each tonne of carbon removed from the atmosphere or kept out of it. Projects must keep the carbon stored for decades.", "Savanna burning earns about $34 a credit each June for country burnt early on scrub, red soil and spinifex. Registration costs $60,000 and commits the lease for 25 years."],
+  "carbon-markets": ["Law and ethics", "Carbon credits", "Tradeable certificates for each tonne of carbon removed from the atmosphere or kept out of it. Projects must keep the carbon stored for decades.", "The government method for savanna burning stops at the 600 mm rainfall line, north of here. The early burning trial earns about $34 a credit each June for scrub, red soil and spinifex country burnt early. Joining costs $60,000 and commits the lease for 25 years."],
   "stakeholders": ["Law and ethics", "Stakeholder theory", "A business affects and depends on many groups beyond its owners: staff, customers, neighbours, community and environment.", "Your reputation score moves when you join the dog baiting run, work with the rangers, or let cattle die. It also feeds into staff morale and your final appraisal."],
   "carrying-capacity": ["Operations", "Carrying capacity", "The number of animals a piece of country can feed year after year without running it down.", "Each paddock grows only so much grass in the wet, and cattle can safely eat about half of it. Stock past that number and the country is eaten out before the next wet, so cattle and land both go backwards."],
   "freight-costs": ["Operations", "Distance and freight", "The cost of getting a product to market comes off the price the producer keeps. The further from market, the lower the price at the gate.", "Freight is about $96 a head to Darwin, $78 to Queensland and $128 to Townsville, before fuel moves it. It comes off every beast you sell, and your own road train cuts it by about 40%."],
@@ -310,9 +310,8 @@ var EVENTS = [
   {
     id: "outlook",
     scheduled: true,
-    when: (g, m) => m === 8,
-    from: "Bureau of Meteorology",
-    title: "Wet season outlook",
+    when: (g, m) => m === 7,
+    // drawn as August closes, so the card is read on 1 September from: 'Bureau of Meteorology', title: 'Wet season outlook',
     concepts: ["expected-value"],
     body: (g) => {
       const f = g.S.climate.forecast;
@@ -328,7 +327,7 @@ var EVENTS = [
     concepts: ["closing-entries", "three-statements"],
     body: (g) => {
       const y = g.S.ledger.prev;
-      return `${y.fy} is done. Net profit after tax was ${$(y.is.np)} on revenue of ${$(y.is.rev)}. Operating cash flow was ${$(y.cf.opT)}. You turned off ${n0(y.sold)} head. Tax for the year is ${$(y.tax)}, due in December${y.lossCF > 0 ? `, and you carry ${$(y.lossCF)} of tax losses forward` : ""}. Return on assets came in at ${(y.ratios.roa * 100).toFixed(1)}%.`;
+      return `${y.fy} is done. Net profit after tax was ${$(y.is.np)} on revenue of ${$(y.is.rev)}. Operating cash flow was ${$(y.cf.opT)}. You turned off ${n0(y.sold)} head. Tax for the year is ${$(y.tax)}, due in December${y.lossCF > 0 ? `, and you carry ${$(y.lossCF)} of tax losses forward` : ""}.${y.tax > 0 && y.is.pbt < y.taxable - 1 ? ` Tax is worked out on taxable income of ${$(y.taxable)}, not on the profit, because the herd is taxed as it is sold rather than as it grows. The annual report shows the working.` : ""} Return on assets came in at ${(y.ratios.roa * 100).toFixed(1)}%.`;
     },
     choices: () => [{ label: "Open the annual report", act: () => "open:annual" }, { label: "Later" }]
   },
@@ -364,15 +363,19 @@ var EVENTS = [
     title: "The bank is worried",
     concepts: ["covenants", "leverage", "credit-assessment"],
     body: (g) => `Your equity ratio has slipped to ${(g.equityRatio() * 100).toFixed(0)}%, under our 50% covenant. If it falls below 35% we will appoint receivers. I need to see a plan to reduce debt or rebuild equity.`,
-    choices: (g) => [
-      { label: "Sell 1,500 breeders and put it against the loan", sub: g.roadsOpen() ? `Raises about ${$(1500 * g.netHead("south", "culls"))}` : "The roads are cut, so nothing can be sold until they dry", act: (g2) => {
-        const before = g2.S.cash;
-        const r = g2.destock("culls", 1500, "south");
-        if (r) return r;
-        g2.repay("mortgage", Math.max(0, g2.S.cash - before));
-      } },
-      { label: "Tell Diane you'll trade out of it", sub: "No change. Risky if the season turns." }
-    ]
+    // Only what can really be sold is offered: the last 500 breeders stay, and nothing leaves while the roads are cut.
+    choices: (g) => {
+      const n = g.roadsOpen() ? Math.min(1500, g.S.herd.breeders - 500) : 0;
+      return [
+        ...n >= 100 ? [{ label: `Sell ${n.toLocaleString("en-AU")} breeders and put it against the loan`, sub: `Raises about ${$(n * g.netHead("south", "culls"))} after freight`, act: (g2) => {
+          const before = g2.S.cash;
+          const r = g2.destock("culls", n, "south");
+          if (r) return r;
+          g2.repay("mortgage", Math.max(0, g2.S.cash - before));
+        } }] : [],
+        { label: "Tell Diane you'll trade out of it", sub: n >= 100 ? "No change. Risky if the season turns." : g.roadsOpen() ? "The herd is down to its last breeders, so there are no cows to sell. Risky if the season turns." : "The roads are cut, so no cattle can be sold until they dry. Risky if the season turns." }
+      ];
+    }
   },
   {
     id: "lxban",
@@ -391,12 +394,19 @@ var EVENTS = [
     },
     body: (g) => `After footage of cattle being mistreated in an overseas abattoir went to air, the federal government has suspended all live cattle exports until every animal can be traced to an approved facility. Nobody knows how long it will last. The boats in Darwin are leaving empty. Hundreds of thousands of northern cattle bred for that market now have nowhere to go but east, and the Queensland store market has already fallen. Feeder steers that sit through the wet will be too heavy for the boats by the time they sail again.`,
     choices: () => [
-      { label: "Switch sale cattle to Queensland now", sub: "Lower price, more freight, but the grass is saved", act: (g) => {
-        for (const c of ["steers2", "heifers2"]) if (g.S.sell[c] === "export") g.S.sell[c] = "south";
+      // banOff: the sale policy was moved off the boat because of the suspension, so the to-do list can say when Darwin reopens.
+      { label: "Switch sale cattle to Queensland now", sub: "A lower price a kilo, in a market that has already fallen, but the grass is saved", act: (g) => {
+        for (const c of ["steers2", "heifers2"]) if (g.S.sell[c] === "export") {
+          g.S.sell[c] = "south";
+          g.S.ev.flags.banOff = 1;
+        }
         return "Sale cattle will go east at the next muster.";
       } },
       { label: "Hold them and wait for the boats", sub: "They eat grass and get heavier while you wait", act: (g) => {
-        for (const c of ["steers2", "heifers2"]) if (g.S.sell[c] === "export") g.S.sell[c] = "hold";
+        for (const c of ["steers2", "heifers2"]) if (g.S.sell[c] === "export") {
+          g.S.sell[c] = "hold";
+          g.S.ev.flags.banOff = 1;
+        }
         g.learn("holding-costs");
       } }
     ]
@@ -537,9 +547,9 @@ var EVENTS = [
       const p = g.pad("outstation"), price = g.capacity(p) * g.S.macro.landIdx * 1.06;
       const chk = g.bankCheck(price, price);
       return [
-        { label: "Buy it with a 20-year loan", sub: chk.ok ? `The bank will lend ${$(price)}` : "The bank would decline this loan", act: (g2) => {
+        { label: "Buy it with a 20-year loan", sub: chk.ok ? `The bank will lend ${$(price)}` : `The bank would decline: ${g.bankWhy(chk)}`, act: (g2) => {
           const c = g2.bankCheck(price, price);
-          if (!c.ok) return "Diane declined the loan. Your equity or servicing numbers are too thin.";
+          if (!c.ok) return `Diane declined the loan: ${g2.bankWhy(c)}.`;
           g2.S.loans.push({ id: "outloan", name: "Lancewood Outstation loan (20 yr)", bal: price, margin: 2.6, months: 240, kind: "term" });
           g2.post("Loan drawn for Lancewood Outstation", [["cash", price], ["loans", -price]], "fin:draw");
           g2.post("Purchased the Lancewood Outstation lease, 1,900 sq km", [["land", price], ["cash", -price]], "inv:assets");
@@ -779,13 +789,13 @@ var EVENTS = [
     once: true,
     when: (g) => g.S.t > 12,
     w: 1,
-    from: "Clean Energy Regulator",
-    title: "A savanna burning project",
+    from: "Tablelands Carbon",
+    title: "An early burning carbon trial",
     concepts: ["carbon-markets", "natural-capital", "externality", "stakeholders"],
-    body: () => "Late dry-season wildfires burn hot and release far more greenhouse gas than cool fires lit early in the dry. Under the savanna burning method, a station that shifts its fire to the early dry on scrub, red soil and spinifex country earns carbon credits each June, worth about $34 each. A neighbouring Aboriginal ranger group runs one of the oldest projects in the Territory and has offered to plan and light the burns with your camp. Registration costs $60,000 and commits the lease for 25 years.",
+    body: () => "Late dry-season wildfires burn hot and release far more greenhouse gas than cool fires lit early in the dry. The government method for savanna fire management pays carbon credits for that shift, but only on country that gets more than 600 mm of rain in an average year. Bullwaddy gets about 430. Tablelands Carbon is running a trial for the drier country: a station that moves its fire to the early dry on scrub, red soil and spinifex country earns credits each June, sold to private buyers for about $34 each. A neighbouring Aboriginal ranger group, with years of early burning behind it, has offered to plan and light the burns with your camp. Joining costs $60,000 and commits the lease for 25 years.",
     choices: () => [
-      { label: "Register and work with the rangers", sub: "$60,000 now. Income for every paddock burnt early, less for any that burn late.", act: (g) => {
-        g.pay("Savanna burning project registration and fire mapping", "xOther", 6e4);
+      { label: "Join the trial and work with the rangers", sub: "$60,000 now. Income for every paddock burnt early, less for any that burn late.", act: (g) => {
+        g.pay("Early burning carbon trial: joining fee and fire mapping", "xOther", 6e4);
         g.S.carbon = { since: g.S.t };
         g.S.rep += 4;
       } },
@@ -920,8 +930,11 @@ var EVENTS = [
     choices: (g) => {
       const c = g.bankCheck(0);
       return [
-        { label: "Ask for a bigger overdraft", sub: c.ok ? "+$750,000 limit, $6,000 fee" : "Unlikely while you miss the bank's tests", act: (g2) => {
-          if (!g2.bankCheck(0).ok) return "Diane says no until the numbers improve.";
+        { label: "Ask for a bigger overdraft", sub: c.ok ? "+$750,000 limit, $6,000 fee" : `Unlikely: ${g.bankWhy(c)}`, act: (g2) => {
+          {
+            const k = g2.bankCheck(0);
+            if (!k.ok) return `Diane says no until the numbers improve: ${g2.bankWhy(k)}.`;
+          }
           g2.pay("Overdraft facility fee", "xInt", 6e3);
           g2.S.odLimit += 75e4;
           g2.learn("working-capital");
@@ -1411,6 +1424,7 @@ var RAIN_START = 20;
 var RAIN_EFF = RAIN_MEAN.reduce((s, r) => s + Math.max(0, r - RAIN_START), 0);
 var MUSTER_RATE = 22;
 var HEIFER = { heifers1: 1, heifers2: 1 };
+var EMERGENCY_MAX = 2;
 function newState(seed, name) {
   const S = {
     v: 1,
@@ -1547,7 +1561,7 @@ var Game = class _Game {
       console.warn("unknown concept", id);
       return;
     }
-    if (!this.S.concepts[id]) {
+    if (this.S.concepts[id] === void 0) {
       this.S.concepts[id] = this.S.t;
       this.S.newConcepts.push(id);
     }
@@ -1836,7 +1850,10 @@ var Game = class _Game {
   }
   setSell(cls, ch) {
     if (!SALE_CLASSES.includes(cls) || !CHANNELS[ch]) return;
-    this.S.sell[cls] = ch;
+    const S = this.S, banned = S.mods.lxBan > S.t;
+    if (banned && S.sell[cls] === "export" && ch !== "export") S.ev.flags.banOff = 1;
+    else if (!banned) delete S.ev.flags.banOff;
+    S.sell[cls] = ch;
     this.learnAll(["price-taker", "freight-costs"]);
     if (ch === "export") this.learn("quality");
     if (ch === "hold") this.learn("holding-costs");
@@ -1877,10 +1894,16 @@ var Game = class _Game {
     if (!this.roadsOpen()) return "The roads are cut. Nothing leaves until they dry out.";
     if (ch === "export" && this.exportShut()) return this.exportShut();
     n = Math.min(Math.round(n), H[key] - (key === "breeders" ? 500 : 0));
-    if (n < 1) return "There are none to sell.";
+    if (n < 1) return key === "breeders" && H.breeders > 0 ? "The last 500 breeders cannot be sold." : "There are none to sell.";
+    const alt = ch === "export" ? this.weight(cls) > 350 ? "south" : "hold" : ch === "meatworks" ? "south" : "hold";
+    if (Math.round(n * this.inSpec(ch, cls)) < 1 && alt === "hold") {
+      const [lo, hi] = CHANNELS[ch].spec;
+      return `${CHANNELS[ch].short} takes cattle from ${lo} to ${hi} kg, and these average ${Math.round(this.weight(cls))} kg. None were sold.`;
+    }
     const gather = n * 14 * S.macro.costIdx * (S.own.yards ? 0.6 : 1);
     this.pay(`Special muster of ${fmt(n)} ${SALE_NAMES[cls].toLowerCase()}`, "xMuster", gather);
-    const got = this.sellClass(cls, n, ch, null);
+    const cows = H.breeders, got = this.sellClass(cls, n, ch, null);
+    if (key === "breeders" && cows > 0 && H.inCalf) H.inCalf *= H.breeders / cows;
     this.spreadStock();
     this.learnAll(["opportunity-cost", "sunk-cost"]);
     return got > 0 ? null : "They could not be sold through that channel.";
@@ -1950,6 +1973,10 @@ var Game = class _Game {
     this.learnAll(["carrying-capacity", "depreciation"]);
     return null;
   }
+  /** Feeder steers on hand that are not already promised to a boat. */
+  forwardRoom() {
+    return Math.max(0, Math.floor(this.S.herd.steers2 - this.S.forwards.reduce((s, f) => s + f.n, 0)));
+  }
   forwardPrice(m) {
     return this.priceKg("export", "steers2", m) * 0.985;
   }
@@ -1963,6 +1990,8 @@ var Game = class _Game {
     if (S.mods.lxBan > S.t) return "No exporter is writing contracts while the trade is suspended.";
     n = Math.round(n);
     if (n < 100) return "Exporters contract in lots of at least 100 head.";
+    const free = this.forwardRoom();
+    if (n > free) return free >= 100 ? `You have ${fmt(free)} feeder steers that are not already under contract. The exporter will not sign for more than you can load.` : "You have no feeder steers free to contract: the exporter signs only for cattle you have on hand.";
     const price = this.forwardPrice(m);
     S.forwards.push({ id: S.fwdId++, n, price, due, made: S.t });
     this.learnAll(["hedging", "contracts"]);
@@ -1981,6 +2010,14 @@ var Game = class _Game {
     const eqr = nwm / (am + extraDebt), lvr = (this.totalDebt() + extraDebt) / (this.landMarket() + extraAssets), ic = this.interestCover();
     const okE = eqr >= 0.5, okL = lvr <= 0.6, okI = ic === null || ic >= 1.5;
     return { eqr, lvr, ic, ok: okE && okL && okI, okE, okL, okI };
+  }
+  /** Which of the bank's three tests a check failed, each with its number and the mark it had to reach. */
+  bankWhy(chk) {
+    return [
+      !chk.okE && `equity ratio ${Math.round(chk.eqr * 100)}% (the bank needs 50%)`,
+      !chk.okL && `debt ${Math.round(chk.lvr * 100)}% of the lease value (the limit is 60%)`,
+      !chk.okI && `interest cover ${chk.ic.toFixed(1)} times (the bank needs 1.5)`
+    ].filter(Boolean).join(", ");
   }
   borrow(amount, years, name = "Term loan") {
     const chk = this.bankCheck(amount);
@@ -2103,7 +2140,7 @@ var Game = class _Game {
     const cost = this.investCost(id);
     if (financing === "loan") {
       const chk = this.borrow(cost, ["fencing", "quarters", "solar", "yards"].includes(id) ? 10 : 7, inv.name);
-      if (!chk.ok) return "The bank declined the loan.";
+      if (!chk.ok) return `The bank declined the loan: ${this.bankWhy(chk)}.`;
     } else if (this.S.cash - cost < -this.S.odLimit) return "Not enough cash or overdraft headroom.";
     this.S.own[id] = true;
     if (this.S.mods.writeOffWindow >= this.S.t) {
@@ -2204,8 +2241,16 @@ var Game = class _Game {
     const S = this.S, H = S.herd, m = this.moy(), t = S.t, st = S.staff;
     const R = this.report = { t, m, items: [], news: [], jobs: { muster: [], burn: [], fire: [] }, sales: [], weather: {}, cash0: S.cash, nw0: this.netWorthMarket(), profit0: this.profitYTD(), events: [], learned: [], deaths: 0 };
     const item = (text, amt) => R.items.push({ text, amt });
+    R.pre = { cash: 0, profit: 0 };
+    for (const e of S.ledger.journal) {
+      if (e.t !== t || e.d.startsWith("Opening balances")) continue;
+      for (const [a, v] of e.l) {
+        if (a === "cash") R.pre.cash += v;
+        else if (ACCT[a][0] === "R" || ACCT[a][0] === "X") R.pre.profit -= v;
+      }
+    }
     if (m === 6) this.insRenew(R);
-    if (m === 8 && t > 0) this.setEnso();
+    if (m === 7 && t > 0) this.setEnso(t + 1);
     for (const s of (S.sched || []).filter((x) => x.t <= t)) SCHED[s.type]?.(this, s);
     S.sched = (S.sched || []).filter((x) => x.t > t);
     if (S.outLease && t >= S.outLease.until) {
@@ -2331,7 +2376,12 @@ var Game = class _Game {
     R.profitM = (m === 5 ? R.npBeforeClose : this.profitYTD()) - R.profit0;
     this.snapshot(R);
     this.checkAch(R);
-    this.drawEvents(m, R);
+    const last = !S.over && S.t + 1 >= this.gameMonths;
+    if (S.over || last) {
+      S.ev.pending.length = 0;
+      S.ev.open = [];
+    } else this.drawEvents(m, R);
+    if (last) this.settleAtEnd(item);
     if (S.cash < 0 && R.cash0 >= 0) this.learnAll(["working-capital"]);
     S.t++;
     if (S.t >= this.gameMonths && !S.over) {
@@ -2340,6 +2390,8 @@ var Game = class _Game {
     }
     R.cash1 = S.cash;
     R.nw1 = this.netWorthMarket();
+    R.cashM = R.cash1 - R.cash0 + R.pre.cash;
+    R.profitMonth = R.profitM + R.pre.profit;
     const LAB = { loans: "Loan repayments and drawdowns", livestock: "Cattle sales and purchases", fmd: "Farm Management Deposits", mach: "Plant purchases", bld: "Buildings, waters and improvements", land: "Pastoral lease", taxPay: "Income tax", recv: "Money from debtors", retained: "Distributions", invEq: "Investor capital" };
     const by = {};
     for (const e of S.ledger.journal) {
@@ -2361,19 +2413,19 @@ var Game = class _Game {
     const ef = (wet ? { elnino: 0.7, lanina: 1.32, neutral: 1 } : { elnino: 0.9, lanina: 1.15, neutral: 1 })[enso];
     return Math.round(RAIN_MEAN[m] * ef * Math.exp(0.5 * this.gauss() - 0.125) * (S.mods.dryspell > t ? 0.4 : 1) * (S.mods.wetspell > t ? 1.8 : 1));
   }
-  // The Pacific is read each September, before the build-up, and firmed up in November.
-  setEnso() {
+  // The Pacific is read for 1 September, before the build-up, and firmed up in November.
+  setEnso(issued) {
     const S = this.S, prev = S.climate.enso;
     const r = this.rand();
     const tr = { neutral: [0.24, 0.24], elnino: [0.35, 0.1], lanina: [0.12, 0.4] }[prev];
     S.climate.enso = r < tr[0] ? "elnino" : r < tr[0] + tr[1] ? "lanina" : "neutral";
     if (S.t === 0) S.climate.enso = "neutral";
-    this.makeForecast(false);
+    this.makeForecast(false, issued);
   }
-  makeForecast(sharp) {
+  makeForecast(sharp, issued = this.S.t) {
     const S = this.S, truth = S.climate.enso, hi = sharp ? 0.7 : 0.45, lo = sharp ? 0.06 : 0.12, sp = sharp ? 0.12 : 0.16;
     const el = truth === "elnino" ? hi + this.rand() * 0.2 : lo + this.rand() * sp, la = truth === "lanina" ? hi + this.rand() * 0.2 : lo + this.rand() * sp;
-    S.climate.forecast = { el: Math.min(el, 0.9), la: Math.min(la, 0.9), issued: S.t, sharp };
+    S.climate.forecast = { el: Math.min(el, 0.9), la: Math.min(la, 0.9), issued, sharp };
     this.learnAll(["expected-value"]);
   }
   updateForecast() {
@@ -2409,7 +2461,7 @@ var Game = class _Game {
     const fx0 = M.fx;
     M.fx = clamp2(Math.exp(Math.log(M.fx) + 0.07 * (Math.log(fxT) - Math.log(M.fx)) + 0.021 * this.gauss() + (S.mods.fxShock && S.mods.fxShock.until > S.t ? S.mods.fxShock.d : 0)), 0.52, 0.85);
     if (Math.abs(M.fx - fx0) > 0.022) {
-      this.news(`The Australian dollar ${M.fx > fx0 ? "jumped" : "slid"} to US${M.fx.toFixed(3)}, ${M.fx > fx0 ? "trimming" : "lifting"} what export cattle are worth in Australian dollars.`);
+      this.news(`The Australian dollar ${M.fx > fx0 ? "jumped" : "slid"} to US${(M.fx * 100).toFixed(1)}\xA2, ${M.fx > fx0 ? "trimming" : "lifting"} what export cattle are worth in Australian dollars.`);
       this.learn("exchange-rate");
     }
     this.landStep(beefIdx);
@@ -2542,7 +2594,7 @@ var Game = class _Game {
     if (m === 0) {
       const n = Math.round((H.inCalf ?? H.breeders * H.joinRate) * 0.94 * (S.own.genetics ? 1 : 1 - H.cull * 0.5));
       H.calves += n;
-      item(`Calving: about ${fmt(n)} calves on the ground, ${Math.round(n / Math.max(1, H.breeders) * 100)} for every hundred breeders.`);
+      item(`Calving: about ${fmt(n)} calves on the ground, ${Math.round(n / Math.max(1, H.yearBreeders || H.breeders) * 100)} for every hundred cows joined last year.`);
       this.learnAll(["biological-assets", "accrual-cash"]);
     }
     if (m === 4) {
@@ -2614,6 +2666,16 @@ var Game = class _Game {
       const key = cls === "culls" ? "breeders" : cls;
       let n = cls in fresh ? fresh[cls] + Math.round((H[cls] - fresh[cls]) * h) : Math.round((B[cls] || 0) * h);
       n = Math.min(n, H[key] - (key === "breeders" ? 500 : 0));
+      if (cls === "steers2") {
+        const later = S.forwards.filter((f) => f.due > S.t + 1 && f.n > 0), keep = later.reduce((a, f) => a + f.n, 0), can = Math.max(0, H.steers2 - keep);
+        if (n > can) {
+          if (!R.heldFwd) {
+            R.heldFwd = true;
+            item(`${fmt(Math.min(keep, H.steers2))} feeder steers were held back for your boat ${later.length > 1 ? "contracts" : "contract"} (${[...new Set(later.map((f) => MONTHS_LONG[this.moy(f.due)]))].join(", ")}).`);
+          }
+          n = can;
+        }
+      }
       if (n < 1) continue;
       if (ch === "export" && this.exportShut()) {
         if (!R.noBoat) {
@@ -2681,7 +2743,16 @@ var Game = class _Game {
     return sold;
   }
   deliverForwards(R, item) {
-    const S = this.S;
+    const S = this.S, H = S.herd;
+    for (const f of S.forwards.filter((x) => x.due === S.t && x.n > 0)) {
+      if (this.exportShut()) break;
+      const n = Math.min(f.n, H.steers2);
+      if (n < 1) continue;
+      const gather = n * 14 * S.macro.costIdx * (S.own.yards ? 0.6 : 1);
+      this.pay(`Special muster of ${fmt(n)} contract steers for the boat`, "xMuster", gather);
+      const sold = this.sellClass("steers2", n, "export", R);
+      item(`${fmt(sold)} contract steers were gathered and trucked to the ${MONTHS_LONG[this.moy()]} boat${sold < n ? `; ${fmt(n - sold)} were outside the boat's weight window` : ""}`, -gather);
+    }
     for (const f of S.forwards.slice()) {
       if (S.t <= f.due) continue;
       if (S.mods.lxBan > S.t) {
@@ -2807,7 +2878,7 @@ var Game = class _Game {
     }
     R.herdChange = d;
   }
-  // Savanna burning: credits for cutting late dry-season fires with early burning on the scrub and spinifex country.
+  // The early burning trial: credits for cutting late dry-season fires with early burning on the scrub and spinifex country.
   carbonStep(item) {
     const S = this.S, burnt = this.active().filter((p) => p.burnT > S.t - 6 && this.land(p.id).burnGain > 0), late = this.active().filter((p) => p.fireT > S.t - 12 && this.land(p.id).burnGain > 0);
     const km2 = burnt.reduce((s, p) => s + this.meta(p.id).km2, 0) - late.reduce((s, p) => s + this.meta(p.id).km2, 0) * 0.5;
@@ -2815,18 +2886,21 @@ var Game = class _Game {
     if (credits > 0) {
       const pr = 34 * S.macro.costIdx, amt = credits * pr;
       this.earn(`Sold ${fmt(credits)} carbon credits at $${pr.toFixed(0)}`, "revOther", amt);
-      item(`Savanna burning project: ${fmt(credits)} credits issued for cooler, earlier fires`, amt);
+      item(`Early burning trial: ${fmt(credits)} credits issued for cooler, earlier fires`, amt);
       this.learn("carbon-markets");
-    } else item("The savanna burning project earned no credits this year: no early burning was done, or late fires undid it.");
+    } else item("The early burning trial earned no credits this year: no early burning was done, or late fires undid it.");
   }
   yearEnd(R, item) {
     const S = this.S, L = S.ledger;
     const is = this.incomeStatement();
-    let taxable = is.pbt - (this.bal("livestock") - (L.openStock || 0)) * 0.6 - (S.tax.fmdIn || 0) + (S.tax.fmdOut || 0);
+    const herdCh = this.bal("livestock") - (L.openStock || 0);
+    let taxable = is.pbt - herdCh * 0.6 - (S.tax.fmdIn || 0) + (S.tax.fmdOut || 0);
+    const work = { pbt: is.pbt, herdCh, herd: -herdCh * 0.6, fmdIn: S.tax.fmdIn || 0, fmdOut: S.tax.fmdOut || 0, writeOff: S.mods.writeOff ? S.mods.writeOff.amt : 0 };
     if (S.mods.writeOff) {
       taxable -= S.mods.writeOff.amt;
       S.mods.writeOff = null;
     }
+    work.before = taxable;
     let used = 0;
     if (taxable < 0) {
       S.tax.lossCF += -taxable;
@@ -2858,7 +2932,7 @@ var Game = class _Game {
       net += -this.bal(a);
     }
     lines.push(["retained", -net]);
-    const snap = { fy: this.fyLabel(), is: final, cf: this.cashFlow(), bs: null, taxable, tax, used, lossCF: S.tax.lossCF, nw: this.netWorthMarket(), ratios: this.ratios(final), sold: S.stats.fySold[this.fyLabel()] || 0, brand: S.herd.lastBrand ? S.herd.lastBrand.rate : null };
+    const snap = { fy: this.fyLabel(), is: final, cf: this.cashFlow(), bs: null, taxable, tax, used, taxWork: work, lossCF: S.tax.lossCF, nw: this.netWorthMarket(), ratios: this.ratios(final), sold: S.stats.fySold[this.fyLabel()] || 0, brand: S.herd.lastBrand ? S.herd.lastBrand.rate : null };
     this.post(`Closing entries for ${this.fyLabel()}: profit to retained earnings`, lines);
     snap.bs = this.balanceSheet();
     L.prev = snap;
@@ -2874,40 +2948,56 @@ var Game = class _Game {
     const ebit = is.pbt + this.bal("xInt");
     return { roa: ebit / am, roe: is.np / nw, eqr: nw / am, lvr: this.totalDebt() / this.landMarket(), margin: is.rev > 0 ? is.np / is.rev : 0 };
   }
+  /** Emergency loans still being repaid. The bank grants at most EMERGENCY_MAX of them at a time. */
+  emergencyLoans() {
+    return this.S.loans.filter((l) => String(l.id).startsWith("emerg")).length;
+  }
   solvency(R, item) {
     const S = this.S, H = S.herd;
     if (S.cash < -S.odLimit) {
-      item("You hit your overdraft limit. The bank forced cattle sales to cover it.");
-      if (this.roadsOpen()) for (const cls of ["steers3", "steers2", "heifers2", "steers1", "heifers1", "culls"]) {
+      const sold = [], roads = this.roadsOpen();
+      if (roads) for (const cls of ["steers3", "steers2", "heifers2", "steers1", "heifers1", "culls"]) {
         if (S.cash >= -S.odLimit) break;
         const key = cls === "culls" ? "breeders" : cls, ch = cls === "culls" || cls === "steers3" ? "meatworks" : "south", net = this.netHead(ch, cls) * 0.9;
         if (net <= 0) continue;
         const n = Math.min(H[key] - (key === "breeders" ? 2e3 : 0), Math.ceil((-S.odLimit - S.cash) / net));
         if (n < 1) continue;
+        if (key === "breeders" && H.inCalf) H.inCalf *= 1 - n / H.breeders;
         const amt = n * net;
         H[key] -= n;
         this.post(`Forced sale of ${fmt(n)} ${SALE_NAMES[cls].toLowerCase()}`, [["cash", amt], ["livestock", -amt]], "op:stock");
+        sold.push(`${fmt(n)} ${SALE_NAMES[cls].toLowerCase()}`);
       }
       this.spreadStock();
+      const sales = sold.length ? `The bank forced the sale of ${sold.length > 1 ? sold.slice(0, -1).join(", ") + " and " + sold[sold.length - 1] : sold[0]}` : "";
+      const nothing = roads ? "There were no cattle left that the bank could sell quickly" : "The roads are cut, so the bank could not sell any cattle";
       if (S.cash < -S.odLimit) {
-        const amt = -S.odLimit - S.cash + 25e4;
-        if (this.equityRatio() > 0.4) {
+        const amt = -S.odLimit - S.cash + 25e4, had = this.emergencyLoans();
+        if (this.equityRatio() > 0.4 && had < EMERGENCY_MAX) {
           S.loans.push({ id: "emerg" + S.t, name: "Emergency loan (3 yr)", bal: amt, margin: 6, months: 36, kind: "term" });
           this.post("Emergency loan from the bank", [["cash", amt], ["loans", -amt]], "fin:draw");
-          this.news("The bank granted an emergency loan at a punishing rate.");
+          const left = EMERGENCY_MAX - had - 1;
+          this.news(`The bank granted an emergency loan at a punishing rate. ${left > 0 ? "It will do that once more at most." : "It will not grant another while these are being repaid."}`);
+          item(`You went past your overdraft limit. ${sales ? sales + ", and covered the rest with an emergency loan." : nothing + ", and it covered the gap with an emergency loan."} ${left > 0 ? "It will grant one more at most." : "It will not grant another: next time it appoints receivers."}`);
         } else {
           S.over = true;
           S.ended = "receivership";
+          this.news(`Rural Bank has appointed receivers to ${S.farmName}.`);
+          const why = had >= EMERGENCY_MAX ? `with ${had === 2 ? "two" : had} emergency loans still unpaid the bank would not lend again` : "with so little of the station still yours the bank would not lend more";
+          item(`You went past your overdraft limit. ${sales ? sales + ". It was not enough, and" : nothing + ", and"} ${why}. It has appointed receivers.`);
         }
-      }
+      } else item(`You went past your overdraft limit. ${sales} to bring you back inside it.`);
       S.rep -= 2;
       this.learnAll(["working-capital", "covenants"]);
       if (S.mods.drought > S.t) S.stats.droughtForced = true;
     }
     const eqr = this.equityRatio();
-    if (eqr < 0.35 && !S.over) {
+    if (S.over && S.ended === "receivership") {
+    } else if (eqr < 0.35 && !S.over) {
       S.over = true;
       S.ended = "receivership";
+      this.news(`Rural Bank has appointed receivers to ${S.farmName}.`);
+      item("Your share of the station fell below 35%, the floor in the loan covenant. The bank has appointed receivers.");
     } else if (eqr < 0.5) {
       if (!S.ev.flags.covWarn || S.t - S.ev.flags.covWarn > 6) {
         S.ev.flags.covWarn = S.t;
@@ -2916,6 +3006,10 @@ var Game = class _Game {
       this.learn("covenants");
     }
     S.rep = clamp2(S.rep, 0, 100);
+    if (S.over && S.ended === "receivership") {
+      S.ev.pending.length = 0;
+      S.ins.queue.length = 0;
+    }
   }
   snapshot(R) {
     const S = this.S, h = S.hist, ytd = this.profitYTD();
@@ -2941,6 +3035,15 @@ var Game = class _Game {
       rain: S.climate.rain[S.climate.rain.length - 1] ?? 0
     });
     if (h.length > 100) h.shift();
+  }
+  /** The six years are up: bills still waiting on a claim card are settled the cheaper way, so the appraisal counts them. */
+  settleAtEnd(item) {
+    const S = this.S;
+    for (const c of S.ins.queue.slice()) {
+      const lodge = c.covered && c.payout > 0.5, cost = (c.payLoss ? c.amount : 0) - (lodge ? c.payout : 0);
+      this.settleClaim(c.id, lodge);
+      item(`${c.title}: ${lodge ? `claimed on your ${c.policy} policy, which paid $${fmt(c.payout)}` : c.payLoss ? "paid from the station account" : "the loss is yours"}`, -cost);
+    }
   }
   drawEvents(m, R) {
     const S = this.S, ctx = this;
@@ -2985,18 +3088,24 @@ var Game = class _Game {
     return msg;
   }
   // Final appraisal at the end of the game, scored like a credit rating.
-  appraisal() {
-    const S = this.S, h0 = S.nw0 || 1, nw = this.ownerNetWorth() + (S.ended === "sold" ? S.saleBonus || 0 : 0);
+  // nw: score a different net worth with the same sum (the goal banner passes a twelve-month average, see ratingSoFar()).
+  appraisal(o = {}) {
+    const S = this.S, h0 = S.nw0 || 1, nw = o.nw ?? this.ownerNetWorth() + (S.ended === "sold" ? S.saleBonus || 0 : 0);
     const years = Math.max(1, S.t / 12), cagr = Math.pow(Math.max(0.01, nw / h0), 1 / years) - 1;
     const act = this.active(), country = act.reduce((s, p) => s + p.cond * this.meta(p.id).km2, 0) / act.reduce((s, p) => s + this.meta(p.id).km2, 0);
     const learned = Object.keys(S.concepts).length, total = Object.keys(CONCEPTS).length;
     let pts = clamp2((cagr * 100 + 2) * 6, 0, 60) + clamp2((country - 50) * 0.7, 0, 20) + clamp2((S.rep - 40) * 0.35, 0, 15) + learned / total * 10;
     if (S.ended === "receivership") pts = Math.min(pts, 8);
     const grade = pts >= 80 ? "AAA" : pts >= 70 ? "AA" : pts >= 60 ? "A" : pts >= 50 ? "BBB" : pts >= 40 ? "BB" : pts >= 30 ? "B" : pts >= 15 ? "CCC" : "D";
-    return { nw, cagr, soil: country, country, rep: S.rep, learned, total, pts: Math.round(pts), grade };
+    return { nw, cagr, soil: country, country, rep: S.rep, learned, total, pts: Math.round(pts), grade, months: S.t };
   }
 };
 Object.assign(Game.prototype, InsuranceMethods);
+Game.prototype.ratingSoFar = function() {
+  const S = this.S, share = S.investor ? 1 - S.investor.share : 1, h = S.hist.slice(-12);
+  if (S.over || h.length < 12) return { ...this.appraisal(), rated: !!S.over };
+  return { ...this.appraisal({ nw: h.reduce((s, x) => s + x.nw, 0) / h.length * share }), nwNow: this.ownerNetWorth(), rated: true };
+};
 
 // js/linked/autopilot.js
 var CHOICE = {
@@ -3043,6 +3152,10 @@ function pilotBefore(g) {
   if (m === 4) g.gradeBreaks();
   const lab = g.labourNow();
   g.setCasual(lab.need > lab.supply ? Math.ceil((lab.need - lab.supply) / 0.95) : 0);
+  if (S.cash < -S.odLimit * 0.6) {
+    const need = Math.ceil((-S.cash + 25e4) / 25e4) * 25e4;
+    if (g.bankCheck(need).ok) g.borrow(need, 5, "Working capital loan");
+  }
   if (m === 6 && S.ledger.prev) {
     const draw = Math.max(Math.min(0.8 * S.ledger.prev.is.np, S.cash - CASH_BUFFER), S.cash - 3 * CASH_BUFFER);
     if (draw > 1e3) g.post("Drawings by the owners", [["retained", draw], ["cash", -draw]], "fin:dist");
@@ -3143,6 +3256,23 @@ var LinkedGame = class extends Game {
     if (eco.date !== this.nextDate) throw new Error(`The station is at ${this.nextDate} but was handed the economy for ${eco.date}.`);
     this.S.link.eco = eco;
   }
+  /**
+   * Show the economy of the month about to be played. Between months the station's own figures are last month's, so
+   * the page asks the hub for this month's and the cash rate, inflation and dollar on screen match the map. The
+   * figures the month was last stepped with are kept in link.prev, so the month step still reports what changed.
+   * Returns true if anything on screen moved. Only the page calls this: a station the hub runs itself never does.
+   */
+  previewEconomy(eco) {
+    const S = this.S, M = S.macro, L = S.link;
+    if (!eco || eco.date !== this.nextDate || S.over) return false;
+    const fx = clamp2(eco.aud, 0.4, 1.1);
+    if (M.cash === eco.cash && M.infl === eco.cpi && M.fx === fx) return false;
+    if (!L.prev) L.prev = { cash: M.cash, fx: M.fx };
+    M.cash = eco.cash;
+    M.infl = eco.cpi;
+    M.fx = fx;
+    return true;
+  }
   // ---------- Economy in ----------
   loanRate(l) {
     if (l.fixed && l.fixed.until > this.S.t) return l.fixed.rate;
@@ -3151,7 +3281,8 @@ var LinkedGame = class extends Game {
   }
   macroStep(m) {
     const S = this.S, M = S.macro, L = S.link, e = L.eco;
-    const cash0 = M.cash, fx0 = M.fx;
+    const cash0 = L.prev ? L.prev.cash : M.cash, fx0 = L.prev ? L.prev.fx : M.fx;
+    delete L.prev;
     M.infl = e.cpi;
     M.gap = e.gap;
     M.conf = e.conf;
@@ -3166,7 +3297,7 @@ var LinkedGame = class extends Game {
       if (up) this.learn("interest-rate-risk");
     }
     if (Math.abs(M.fx - fx0) > 0.022 && S.t > 0) {
-      this.news(`The Australian dollar ${M.fx > fx0 ? "jumped" : "slid"} to US${M.fx.toFixed(3)}, ${M.fx > fx0 ? "trimming" : "lifting"} what export cattle are worth in Australian dollars.`);
+      this.news(`The Australian dollar ${M.fx > fx0 ? "jumped" : "slid"} to US${(M.fx * 100).toFixed(1)}\xA2, ${M.fx > fx0 ? "trimming" : "lifting"} what export cattle are worth in Australian dollars.`);
       this.learn("exchange-rate");
     }
     this.landStep(this.usd("beef") / PX_BASE2.beef / L.level);
@@ -3197,11 +3328,11 @@ var LinkedGame = class extends Game {
     const S = this.S, t = S.t, e = S.link.eco;
     return Math.round(RAIN_MEAN[m] * Math.exp(0.85 * e.rain - 0.06) * Math.exp(0.28 * this.gauss() - 0.04) * (S.mods.dryspell > t ? 0.4 : 1) * (S.mods.wetspell > t ? 1.8 : 1));
   }
-  setEnso() {
+  setEnso(issued) {
     const S = this.S, e = S.link && S.link.eco;
-    if (!e) return super.setEnso();
+    if (!e) return super.setEnso(issued);
     S.climate.enso = ENSO(e.enso);
-    this.makeForecast(false);
+    this.makeForecast(false, issued);
   }
   /** Carry the hub's season, shocks and the state of the Darwin trade into the station before the month runs. */
   beforeMonth() {

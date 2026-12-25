@@ -195,7 +195,10 @@ export const SHOCKS = [
     chain: ["Warm seas in the northern wet season", "Ports close and ships are sent to sea", "Exports stop for days or weeks", "World prices rise on the lost supply", "Shipments catch up once the port reopens"],
     beats: [
       { after: 1, tier: "major", ore: true, headline: "Iron ore jumps as Pilbara shipments stall", why: "Australia supplies more than half the world's seaborne iron ore. When supply from the dominant seller falls, the world price rises." },
-      { after: 1, tier: "major", ore: false, headline: "Banana and sugar prices climb after Cyclone {name}", why: "Most of Australia's bananas grow in one stretch of north Queensland, so one storm can move the price in every supermarket." },
+      // What follows depends on where it crossed: bananas and cane are far north Queensland, cane and coal are Mackay, and the Kimberley and the Top End grow neither.
+      { after: 1, tier: "major", places: ["cairns"], headline: "Banana and sugar prices climb after Cyclone {name}", why: "More than nine in ten Australian bananas grow in far north Queensland, around Tully and Innisfail, so one storm there can move the price in every supermarket." },
+      { after: 1, tier: "major", places: ["whitsundays"], headline: "Cane growers around Mackay count the cost of Cyclone {name}", why: "Mackay is one of Australia's biggest sugar districts. Flattened cane means a smaller crush for the mills, and the coal ports nearby lose days of shipping." },
+      { after: 1, tier: "major", places: ["broome", "darwin"], headline: "Roads and the port stay shut for weeks after Cyclone {name}", why: "In the remote north one highway and one port carry almost everything. Until they reopen, food and fuel cost more and visitors stay away." },
     ],
     treasury: ["none", "drfa", "payments", "rebuildBetter"], rba: [],
   },
@@ -543,7 +546,7 @@ export const SHOCKS = [
     tier: { minor: { months: 4, radiusKm: 80 } },
     commodityAt: () => [["wineBulk", 5, 10]],
     sites: { vineyard: 0.35 },
-    headlines: { minor: ["Winemakers call it the vintage of the decade in {place}"] },
+    headlines: { minor: ["An outstanding vintage in {place}: winemakers report the best fruit in years", "Ideal ripening weather gives {place} a standout vintage", "Winemakers in {place} toast an exceptional vintage"] },
     why: "Quality is a way out of a price war. A grower who cannot compete on volume can earn more per bottle from a better product.",
     chain: ["A mild, dry ripening season", "Exceptional fruit", "Premium wine sells at a higher price"],
     treasury: [], rba: [],

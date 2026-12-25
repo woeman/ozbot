@@ -2,9 +2,12 @@
 // game (hub/game.js) and the map's public hooks (window.oz), and owns no economics of its own.
 import { HubGame, RBA_STANCES, TREASURER_STYLES, DIFFICULTY, SITES } from "../game.js";
 import { SITE_VIEW } from "../pre.js";
-import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths } from "./dom.js";
+import { toXZ } from "../../map/src/geo.js";
+import { h, put, clear, num, pct, signed, cents, dateLabel, monthAfter, inMonths, srcLabel } from "./dom.js";
 import { drawChart } from "./chart.js";
 import { Lens, LENSES } from "./lens.js";
+import { packageOf, packageLine, packageWarning, watchList, dollars } from "../budget.js";
+import { glossLine } from "../glossary.js";
 import { farmPanel, createFarmScreen } from "../farm/screen.js";
 import { mountainPanel, createMountainScreen } from "../mountain/screen.js";
 import { loadMountainEngine } from "../mountain/load.js";
@@ -150,7 +153,7 @@ export function startHub(oz) {
     if (!live || s.date !== GOAL.election || anyFrame()) return;
     const resume = st.playing; st.playing = false; clearTimeout(st.timer);
     if (overview.isOpen) overview.close();
-    showElection(el.election, g, s, { onClose: () => { syncDuck(); autosave(); renderAll(); if (resume && !gate()) setPlaying(true); }, onNew: () => showWelcome(true) });
+    showElection(el.election, g, s, { watching: !!st.observe, onClose: () => { syncDuck(); autosave(); renderAll(); if (resume && !gate()) setPlaying(true); }, onNew: () => showWelcome(true) });
     syncDuck();
   }
   const farm = createFarmScreen({
@@ -219,7 +222,7 @@ export function startHub(oz) {
     put(clear(top.inds), INDICATORS.map((I) => {
       const v = I.get(s), d = I.noDelta ? 0 : st.game.delta(I.key) * (I.scale || 1), dp = I.d ?? 1;
       const moved = Math.abs(d) >= 0.5 * Math.pow(10, -dp), light = lamps[I.key] && lamps[I.key] !== "info" ? lamps[I.key] : null;
-      return h("button", { class: "ind" + (I.minor ? " minor" : "") + (st.side?.type === "chart" && st.side.key === I.key ? " sel" : ""), title: I.title + ". Click for the chart.", onclick: () => openSide({ type: "chart", key: I.key }) },
+      return h("button", { "data-k": I.key, class: "ind" + (I.minor ? " minor" : "") + (st.side?.type === "chart" && st.side.key === I.key ? " sel" : ""), title: I.title + ". Click for the chart.", onclick: () => openSide({ type: "chart", key: I.key }) },
         h("span", { class: "k" }, light ? h("i", { class: "lamp " + light, "aria-hidden": "true" }) : null, I.label),
         h("span", { class: "v" }, I.show(v), moved ? h("span", { class: "d", text: (d > 0 ? "▲" : "▼") + Math.abs(d).toFixed(dp) }) : null));
     }));
@@ -256,7 +259,7 @@ export function startHub(oz) {
       ]),
       seat("treasurer", "Treasury", s.seats.treasurer, [
         `Budget ${balanceWords(s.budget.budgetGDP)}. Debt ${pct(s.budget.debtGDP, 0)} of GDP.`,
-        g?.shock && g.seat === "treasurer" ? `Your response is needed: ${g.title}.` : s.seats.treasurer === "player" ? (g?.seat === "treasurer" ? "Your Budget is needed." : s.budget.pendingBudget ? "Budget measures start on 1 July." : "Budget in May. Emergency measures any time.") : `${TREASURER_STYLES[s.seats.treasurerStyle].label} Treasurer.`,
+        g?.shock && g.seat === "treasurer" ? `Your response is needed: ${g.title}.` : s.seats.treasurer === "player" ? (g?.seat === "treasurer" ? "Your Budget is needed." : s.budget.pendingBudget ? "Budget measures start on 1 July." : "Next Budget: May. Emergency measures any time.") : `${TREASURER_STYLES[s.seats.treasurerStyle].label} Treasurer.`,
       ]),
       sx.rail());
   }
@@ -278,7 +281,7 @@ export function startHub(oz) {
     const items = st.game.news(0).filter((x) => x.kind === kind).slice(-n).reverse();
     return items.length ? h("ul", { class: "log" }, items.map(newsItem)) : h("p", { class: "dim small", text: "Nothing yet." });
   };
-  const newsItem = (x) => h("li", null, h("div", { class: "when", text: `${dateLabel(x.date)} · ${x.source}` }), h("div", { class: "hl", text: x.headline }), x.why ? h("div", { class: "why", text: x.why }) : null);
+  const newsItem = (x) => h("li", { title: glossLine(`${x.headline} ${x.why || ""}`) || null }, h("div", { class: "when", text: `${dateLabel(x.date)} · ${srcLabel(x.source)}` }), h("div", { class: "hl", text: x.headline }), x.why ? h("div", { class: "why", text: x.why }) : null);
 
   function rbaPanel() {
     const s = snap(), g = gate(), mode = s.seats.rba, adv = st.game.rbaAdvice(), cash = s.national.cash;
@@ -303,7 +306,7 @@ export function startHub(oz) {
       const bump = (d) => h("button", { onclick: () => { st.draftRate = Math.max(0.1, Math.min(15, +(draft + d).toFixed(2))); renderDrawer(); } }, signed(d, 2));
       const lodged = s.seats.pendingCash;
       out.push(
-        g?.seat === "rba" ? h("div", { class: "ask", text: `The Board meets in ${meeting}. Set the cash rate, then confirm, and the clock can move on.` }) : null,
+        g?.seat === "rba" && !g.shock ? h("div", { class: "ask", text: `The Board meets in ${meeting}. Set the cash rate, then confirm, and the clock can move on.` }) : null,
         h("h3", { text: `Your decision for the ${meeting} meeting` }),
         h("div", { class: "rate" }, bump(-0.25), bump(-0.05), h("div", { class: "big", id: "draftRate", text: pct(draft, 2) }), bump(0.05), bump(0.25)),
         h("p", { class: "small", text: Math.abs(diff) < 0.001 ? "No change from today's rate." : `${diff > 0 ? "A rise" : "A cut"} of ${Math.abs(diff).toFixed(2)} points from ${pct(cash, 2)}.` }),
@@ -332,58 +335,105 @@ export function startHub(oz) {
         h("div", { class: "row" }, h("label", { for: "style", text: "Style" }),
           h("select", { id: "style", onchange: (e) => { st.game.setTreasurerStyle(e.target.value); renderAll(); } },
             Object.entries(TREASURER_STYLES).map(([k, v]) => h("option", { value: k, selected: k === s.seats.treasurerStyle }, v.label)))),
-        h("p", { class: "dim small", text: "Brings down a Budget each May that starts on 1 July, sends emergency help when the economy shrinks sharply, and answers disasters as they come." }),
+        h("p", { class: "dim small", text: "Delivers a Budget each May that starts on 1 July, sends emergency help when the economy shrinks sharply, and answers disasters as they come." }),
         st.game.shocks.programs.length ? h("p", { class: "dim small", text: "Standing programmes funded: " + st.game.shocks.programs.length + "." }) : null);
     } else {
-      const budgetTime = g?.seat === "treasurer";
-      const levers = st.game.fiscal();
-      const draftOf = (l) => st.draftFiscal[l.key] ?? l.pending ?? l.current;
-      const show = (l, v) => (l.signed ? signed((v - l.base) * l.scale, 1, "% of GDP") : pct(v * l.scale, 1));
-      const changed = () => levers.some((l) => Math.abs(draftOf(l) - (l.pending ?? l.current)) >= l.step / 2);
+      const budgetTime = g?.seat === "treasurer" && !g.shock;   // a disaster card for the Treasurer is not Budget night
+      const levers = st.game.fiscal(), gdp = st.game.gdp(), relief = st.game.packages();
+      const baseOf = (l) => l.pending ?? l.current;             // the setting a new decision replaces
+      const draftOf = (l) => st.draftFiscal[l.key] ?? baseOf(l);
+      // Spending and payments are changes to the standing programme; the two taxes are rates. Each is always named as what it is.
+      const level = (l, v) => (l.signed ? (Math.abs(v - l.base) < l.step / 2 ? "no change to the standing programme" : `${num(Math.abs(v - l.base) * l.scale)}% of GDP ${v > l.base ? "more" : "less"} than the standing programme`) : pct(v * l.scale, 1));
+      const show = (l, v) => (l.signed ? (Math.abs(v - l.base) < l.step / 2 ? "No change" : signed((v - l.base) * l.scale, 1, "% of GDP")) : pct(v * l.scale, 1));
+      const moved = (l) => Math.abs(draftOf(l) - baseOf(l)) >= l.step / 2;
+      const changed = () => levers.some(moved);
+      const draftValues = () => Object.fromEntries(levers.map((l) => [l.key, draftOf(l)]));
+      const preview = h("div", { class: "bud-preview", "aria-live": "polite" });
+      const setPreview = () => {
+        const mine = packageOf(levers, draftValues(), Object.fromEntries(levers.map((l) => [l.key, baseOf(l)])), gdp);   // what this decision changes
+        const all = packageOf(levers, draftValues(), {}, gdp);                                                             // against today's settings
+        const stance = levers.filter((l) => l.signed).reduce((a, l) => a + (draftOf(l) - l.base) * l.scale, 0);
+        const warn = packageWarning(all, stance, s.national);
+        put(clear(preview),
+          h("div", { class: "bud-line", text: mine.items.length ? packageLine(mine, gdp) : levers.some((l) => l.pending !== null) ? "No new change. The measures already announced start on 1 July." : "No change yet. Move a slider to see what it adds up to." }),
+          Math.abs(all.federal) >= 0.05 ? h("div", { class: "dim small", text: `Budget balance: ${pct(b.budgetGDP)} of GDP now, roughly ${pct(b.budgetGDP - all.federal)} once everything announced has started, before the economy reacts.` }) : null,
+          warn ? h("div", { class: "bud-warn", role: "note" }, h("b", null, "Warning. "), warn) : null);
+      };
       out.push(
-        budgetTime ? h("div", { class: "ask", text: "It is Budget time. Set your measures and deliver the Budget, or leave things as they are. Budget measures start on 1 July." }) : null,
+        budgetNote(),
+        budgetTime ? h("div", { class: "ask", text: "It is Budget time: the May Budget is due before the clock moves on. Set your measures and deliver the Budget, or leave things as they are. Budget measures start on 1 July." }) : null,
         h("h3", { text: "Your measures" }),
+        h("p", { class: "dim small", text: `Each slider is a change you make, not the total. Spending in "The books" above (${pct(b.spendingGDP)} of GDP) is the total. 1% of GDP is about ${dollars(1, gdp)} a year.` }),
         levers.map((l) => {
           const val = h("span", { class: "val", text: show(l, draftOf(l)) });
           const note = h("div", { class: "note" });
           const setNote = () => {
-            const v = draftOf(l), parts = [`Now ${show(l, l.current)}.`];
-            if (l.pending !== null) parts.push(`From 1 July ${show(l, l.pending)}.`);
-            put(clear(note), parts.join(" "), Math.abs(v - (l.pending ?? l.current)) >= l.step / 2 ? h("span", { class: "chg", text: ` Your change: ${show(l, v)}.` }) : "");
+            const v = draftOf(l), parts = [`Now: ${level(l, l.current)}.`];
+            if (l.pending !== null) parts.push(`From 1 July: ${level(l, l.pending)}.`);
+            const d = (v - baseOf(l)) * l.scale, one = packageOf([l], { [l.key]: v }, { [l.key]: baseOf(l) }, gdp).items[0];
+            put(clear(note), parts.join(" "), moved(l) ? h("span", { class: "chg", text: ` Your draft: ${level(l, v)}. That is ${l.signed ? `a change of ${signed(d, 1, "% of GDP")}` : `${d > 0 ? "a rise" : "a cut"} of ${num(Math.abs(d))} points`}${l.pending !== null ? " from the 1 July setting" : ""}, about ${dollars(one.push, gdp)} a year.` }) : "");
           };
           setNote();
+          const temp = l.signed ? relief[l.key] * l.scale : 0;
           return h("div", { class: "lever" },
-            h("div", { class: "top" }, h("label", { class: "name", for: "lv-" + l.key, text: l.label }), val),
+            h("div", { class: "top" }, h("label", { class: "name", for: "lv-" + l.key }, l.label, l.signed ? h("span", { class: "tag", text: "change" }) : h("span", { class: "tag", text: "rate" })), val),
             h("input", { type: "range", id: "lv-" + l.key, min: l.min, max: l.max, step: l.step, value: draftOf(l),
               onpointerdown: () => (st.dragging = true), onpointerup: () => (st.dragging = false),
-              oninput: (e) => { st.draftFiscal[l.key] = +e.target.value; val.textContent = show(l, +e.target.value); setNote(); syncButtons(); } }),
-            h("div", { class: "dim small", text: l.hint }), note);
+              oninput: (e) => { st.draftFiscal[l.key] = +e.target.value; val.textContent = show(l, +e.target.value); setNote(); setPreview(); syncButtons(); } }),
+            h("div", { class: "dim small", text: `${l.hint}${/\.$/.test(l.hint) ? "" : "."} ${l.effect}` }), note,
+            Math.abs(temp) >= 0.05 ? h("div", { class: "note", text: `Of the setting now, ${signed(temp, 1, "% of GDP")} is temporary disaster or emergency help already running. It ends by itself; moving this slider below it ends it early.` }) : null);
         }));
       const apply = (when) => {
-        const changes = Object.fromEntries(levers.map((l) => [l.key, draftOf(l)]));
+        const from = Object.fromEntries(levers.map((l) => [l.key, baseOf(l)])), changes = draftValues();
+        const pk = packageOf(levers, changes, from, gdp);
         const lines = st.game.decideFiscal(changes, when);
         st.draftFiscal = {};
+        st.budgetNote = { m: snap().month, when, budget: budgetTime, pk: lines.length ? pk : packageOf(levers, {}, {}, gdp), gdp };
         toast(lines.length ? (when === "budget" ? "Budget measures announced. They start on 1 July." : "Measures announced. They start this month.") : "No changes made.");
         renderAll();
       };
-      const nowBtn = h("button", { id: "fiscalNow", onclick: () => apply("now") }, "Start now");
+      const nowBtn = h("button", { id: "fiscalNow", title: "For emergencies: the measures take effect this month instead of waiting for 1 July", onclick: () => apply("now") }, "Start now, without waiting");
       const budBtn = h("button", { id: "fiscalBudget", class: budgetTime ? "primary" : "", onclick: () => apply("budget") }, budgetTime ? "Deliver the Budget" : "Hold for 1 July");
-      const passBtn = budgetTime ? h("button", { id: "fiscalPass", onclick: () => { st.game.passBudget(); st.draftFiscal = {}; toast("The Budget leaves settings as they are."); renderAll(); } }, "No changes") : null;
+      const passBtn = budgetTime ? h("button", { id: "fiscalPass", onclick: () => { st.game.passBudget(); st.draftFiscal = {}; st.budgetNote = { m: snap().month, when: "budget", budget: true, pk: packageOf(levers, {}, {}, gdp), gdp }; toast("The Budget leaves settings as they are."); renderAll(); } }, "No changes") : null;
       const resetBtn = h("button", { onclick: () => { st.draftFiscal = {}; renderDrawer(); } }, "Reset");
       function syncButtons() { const c = changed(); nowBtn.disabled = !c; resetBtn.disabled = !Object.keys(st.draftFiscal).length; if (!budgetTime) budBtn.disabled = !c; }
-      syncButtons();
-      out.push(h("div", { class: "row" }, budBtn, nowBtn, passBtn, resetBtn),
-        h("p", { class: "dim small", text: "\"Start now\" is for emergencies and takes effect this month. Income tax scales and excise come later." }),
+      syncButtons(); setPreview();
+      out.push(preview,
+        h("div", { class: "row" }, budBtn, passBtn, resetBtn),
+        h("div", { class: "row bud-now" }, h("span", { class: "dim small", text: "In an emergency only:" }), nowBtn),
+        h("p", { class: "dim small", text: "A Budget's measures start on 1 July, so firms and households have time to plan. Income tax scales and excise come later." }),
         sx.programmes());
     }
     out.push(h("h3", { text: "Recent announcements" }), newsList("treasury"));
     return out;
   }
 
+  /** Budget night, after the decision: what was decided, what it adds up to and what to watch. Shown until the month moves on. */
+  function budgetNote() {
+    const n = st.budgetNote; if (!n || n.m !== snap().month) return null;
+    const pk = n.pk, warn = pk.size === "big" ? packageWarning(pk, 0, snap().national) : null;
+    return h("div", { class: "bud-done", id: "budgetNote", role: "status" },
+      h("div", { class: "head" }, h("b", { text: n.budget ? (pk.items.length ? "Budget delivered" : "Budget delivered: no changes") : pk.items.length ? "Measures announced" : "No changes made" }),
+        h("button", { class: "x", "aria-label": "Close", onclick: () => { st.budgetNote = null; renderDrawer(); } }, "×")),
+      pk.items.length ? [h("div", { class: "k", text: n.when === "budget" ? "What you decided (starts on 1 July)" : "What you decided (starts this month)" }),
+        h("ul", null, pk.items.map((i) => h("li", { text: i.text[0].toUpperCase() + i.text.slice(1) + "." }))),
+        h("p", { text: packageLine(pk, n.gdp) }),
+        warn ? h("p", { class: "bud-warn" }, h("b", null, "Warning. "), warn) : null]
+        : h("p", { text: "Spending, payments and taxes stay as they are. The Budget balance will still move by itself as the economy does: in a slump tax falls and benefit payments rise." }),
+      h("div", { class: "k", text: "What to watch" }),
+      h("ul", null, watchList(pk).map((w) => h("li", { text: w }))));
+  }
+
   // ------------------------------------------------------------------ right side: site, chart, news
   function openSide(v) { st.side = v; renderSide(); renderTop(); }
   function closeSide() {
-    if (st.side?.type === "site") oz.markers.selected = null;
+    if (st.side?.type === "site") {
+      oz.markers.selected = null;
+      // Choosing a business flew the map in close. If the view is still there, go back out to the whole country,
+      // so the player is not left zoomed in with every other label gone.
+      const v = SITE_VIEW[st.side.id], c = oz.camera;
+      if (v && c && c.goal && c.goalDist < 400) { const [x, z] = toXZ(v.lon, v.lat); if (Math.hypot(c.goal.x - x, c.goal.z - z) < 120) sx.lookHome(); }
+    }
     st.side = null; renderSide(); renderTop();
   }
   function renderSide() {
@@ -405,14 +455,15 @@ export function startHub(oz) {
   const level = (x, words) => words[x < 0.33 ? 0 : x < 0.66 ? 1 : 2];
   function sitePanel(id) {
     const d = st.game.site(id), view = SITE_VIEW[id], site = SITES[id], w = d.region.weather, rows = [];
+    const goodNews = new Set(st.game.events().filter((e) => e.tone === "good").map((e) => e.title));   // "Severe" is the wrong word for a windfall
     const row = (k, v) => rows.push(h("span", { text: k }), h("span", { class: "v", text: v }));
-    row("Borrowing rate", pct(d.costs.financeRate, 2));
+    row("Business borrowing rate (national)", pct(d.costs.financeRate, 2));
     row("Wage growth", pct(d.costs.wageGrowth));
     row(`Unemployment in ${d.region.state}`, pct(d.region.unemployment));
     row("Local confidence", `${Math.round(d.region.localConfidence)} (100 is normal)`);
     for (const [k, v] of Object.entries(d.commodity)) row(`${COMMODITY[k] || k} price`, against(v));
     if (d.trade && d.trade.liveExport) row("Live export out of Darwin", d.trade.liveExport.open ? `Demand ${against(d.trade.liveExport.demand)}` : "Suspended");
-    row("Rain", w.rainfallAnomaly > 0.25 ? "Wetter than usual" : w.rainfallAnomaly < -0.25 ? "Drier than usual" : "About normal");
+    row("Rain across the region", w.rainfallAnomaly > 0.25 ? "Wetter than usual" : w.rainfallAnomaly < -0.25 ? "Drier than usual" : "About normal");
     row("Soil moisture", level(w.soilMoisture, ["Dry", "Fair", "Good"]));
     if (w.fireDanger > 0.05) row("Fire danger", level(w.fireDanger, ["Low", "High", "Extreme"]));
     if (w.cycloneRisk > 0.05) row("Cyclone risk", level(w.cycloneRisk, ["Low", "Raised", "High"]));
@@ -424,12 +475,10 @@ export function startHub(oz) {
       h("p", { class: "dim", text: `${site.town}, ${site.area} (${site.state}). ${view.what}.` }),
       h("h3", { text: `What this business faces in ${st.game.dateLabel}` }),
       h("div", { class: "kv" }, rows),
-      d.shocks.length ? [h("h3", { text: "Events under way" }), h("ul", { class: "log" }, d.shocks.map((x) => h("li", null, h("div", { class: "hl", text: x.title }), h("div", { class: "why", text: `${x.severity[0].toUpperCase() + x.severity.slice(1)}, ${x.stage}.` }))))] : null,
+      d.shocks.length ? [h("h3", { text: "Events under way" }), h("ul", { class: "log" }, d.shocks.map((x) => h("li", null, h("div", { class: "hl", text: x.title }), h("div", { class: "why", text: goodNews.has(x.title) ? `Good news, ${x.stage === "active" ? "under way" : x.stage}.` : `${x.severity[0].toUpperCase() + x.severity.slice(1)}, ${x.stage}.` }))))] : null,
       id === "kurrajong" ? farmPanel(st.game, { onPlay: () => farm.open() }) : id === "mountainside" ? mountainPanel(st.game, { onPlay: () => mountain.open() }) : id === "station" ? stationPanel(st.game, { onPlay: () => station.open() }) : [
         sx.managerBlock(id),
-        h("h3", { text: "Play this business" }),
-        h("button", { disabled: true }, "Enter"),
-        h("p", { class: "dim small", text: `Not connected yet. It opens in milestone ${view.milestone}. The numbers above are what it will be handed each month.` }),
+        h("p", { class: "dim small", text: "You cannot play this business yet; its own game comes later. It still feels every rate, price and season listed above." }),
       ],
     ];
   }
@@ -447,10 +496,20 @@ export function startHub(oz) {
       h("div", { class: "seg", role: "group", "aria-label": "Speed" }, SPEEDS.map((sp, i) => h("button", { class: i === st.speed ? "on" : "", onclick: () => { st.speed = i; if (st.playing) setPlaying(true); else renderBottom(); } }, sp.label))),
       h("div", { id: "next", text: g ? (g.shock ? `${g.title}: your response is needed` : g.seat === "rba" ? "Waiting for the Governor" : "Waiting for the Treasurer") : `${up.label} ${inMonths(up.inMonths)}` + (s.provisional ? "" : " · quarter confirmed") }),
       h("button", { id: "ticker", title: "Open the news", onclick: () => (st.side?.type === "news" ? closeSide() : openSide({ type: "news" })) },
-        sx.tickerContent() || (n ? [h("span", { class: "src", text: n.source }), n.headline] : h("span", { class: "dim", text: "News appears here as the months pass." }))),
+        sx.tickerContent() || (n ? [h("span", { class: "src", text: srcLabel(n.source) }), n.headline] : h("span", { class: "dim", text: "News appears here as the months pass." }))),
       h("button", { id: "observeBtn", class: st.observe ? "on" : "", title: "Both seats on autopilot, with the story explained as it happens", onclick: () => { sx.setObserve(!st.observe); renderAll(); if (st.observe) setPlaying(true); } }, st.observe ? "Observing" : "Observe"),
       h("div", { class: "seg", role: "group", "aria-label": "Map lens" }, LENSES.map((L) => h("button", { class: L.id === st.lens ? "on" : "", title: L.title || "The painted map", onclick: () => { st.lens = L.id; lens.set(L.id, snap()); renderBottom(); } }, L.label))),
       h("button", { id: "eventsBtn", "aria-expanded": st.console ? "true" : "false", onclick: () => { st.console = !st.console; sx.consolePanel(); } }, "Events"));
+    renderLegend();
+  }
+  /** The key to a map lens: what the colours stand for, drawn just above the lens buttons. */
+  function renderLegend() {
+    document.getElementById("lensKey")?.remove();
+    const k = st.lens !== "off" && lens.legend; if (!k) return;
+    put(document.body, h("div", { id: "lensKey", class: "hub", role: "note", "aria-label": `Map key: ${k.title}` },
+      h("div", { class: "t", text: k.title }),
+      h("div", { class: "bar", style: `background:linear-gradient(90deg, ${k.stops.join(", ")})` }),
+      h("div", { class: "ends" }, h("span", { text: k.lo }), h("span", { text: k.hi }))));
   }
   function decideOrPlay() { const g = gate(); if (g && g.shock) sx.ask(); else if (g) openDrawer(g.seat); else setPlaying(!st.playing); }
 
@@ -462,7 +521,7 @@ export function startHub(oz) {
   function showWelcome(canCancel) {
     setPlaying(false);
     if (overview.isOpen) overview.close();
-    const start = (seats, observe) => { newGame({ seats, difficulty: setup.difficulty, events: setup.events, mode: setup.mode }); closeWelcome(); sx.setObserve(!!observe); renderAll(); goalBar.pulse(); if (observe) setPlaying(true); };
+    const start = (seats, observe) => { newGame({ seats, difficulty: setup.difficulty, events: setup.events, mode: setup.mode, seed: urlSeed() }); closeWelcome(); sx.setObserve(!!observe); renderAll(); goalBar.pulse(); if (observe) setPlaying(true); };
     const seg = (label, opts, cur, set) => h("div", { class: "row" }, h("span", { class: "small", text: label }), h("div", { class: "seg" }, opts.map(([k, t, tip]) => h("button", { class: k === cur ? "on" : "", title: tip || "", onclick: () => { set(k); showWelcome(canCancel); } }, t))));
     const choice = (t, s, seats, observe) => h("button", { onclick: () => start(seats, observe) }, h("span", { class: "t", text: t }), h("span", { class: "s", text: s }));
     const mode = (k, icon, t, s) => h("button", { class: setup.mode === k ? "on" : "", "aria-pressed": String(setup.mode === k), onclick: () => { setup.mode = k; showWelcome(canCancel); } }, h("span", { class: "mi", "aria-hidden": "true" }, icon), h("span", { class: "t", text: t }), h("span", { class: "s", text: s }));
@@ -476,10 +535,10 @@ export function startHub(oz) {
       h("div", { class: "modes", role: "group", "aria-label": "Kind of game" },
         mode("campaign", "🗳", "Campaign", `Your goal: deliver ${GOAL.need} good months before the May 2030 election.`),
         mode("sandbox", "🧭", "Sandbox", "No finish line. Experiment, set off events, and chase your longest run of good months.")),
-      h("p", { text: "Australia, January 2027. The cash rate is 4.85%, inflation is close to 4% and unemployment is 4.8%. A good month has inflation at 2 to 3%, unemployment at 5% or lower and debt under 45% of GDP. Choose your seat. You can swap seats at any time." }),
+      h("p", { text: `Australia, January 2027. The cash rate (the interest rate the Reserve Bank sets) is 4.85%, inflation is close to 4% and unemployment is 4.8%. A good month has inflation at 2 to 3%, unemployment at ${GOAL.maxUnemployment}% or lower and government debt at ${GOAL.maxDebt}% of GDP or less. Choose your seat. You can swap seats at any time.` }),
       h("div", { class: "choices" },
         choice("Reserve Bank Governor", "Set the cash rate at eight meetings a year. An autopilot Treasurer runs the Budget.", { rba: "player", treasurer: "auto" }),
-        choice("Treasurer", "Bring down the Budget each May and act in emergencies. An autopilot Board sets rates.", { rba: "auto", treasurer: "player" }),
+        choice("Treasurer", "Deliver the Budget each May (you are asked as April ends) and act in emergencies. An autopilot Board sets rates.", { rba: "auto", treasurer: "player" }),
         choice("Both seats", "Run rates and the Budget together.", { rba: "player", treasurer: "player" }),
         choice("Observe", "Everything on autopilot. Watch the country run, with each event explained as it happens.", { rba: "auto", treasurer: "auto" }, true)),
       h("div", { class: "wl-foot" },
@@ -493,6 +552,8 @@ export function startHub(oz) {
       clearTimeout(mapRest); mapRest = setTimeout(() => { if (!el.welcome.hidden) oz.paused = true; }, canCancel ? 600 : 5000);
     }
   }
+  /** ?seed=N in the address names the world, for the first game and for every game begun from the welcome card. */
+  const urlSeed = () => { const n = +new URLSearchParams(location.search).get("seed"); return Number.isFinite(n) && n > 0 ? n : undefined; };
   function newGame(opts) {
     const seed = opts.seed ?? (Date.now() % 1000000);
     adopt(new HubGame({ seed, seats: opts.seats, difficulty: opts.difficulty, events: opts.events, mode: opts.mode }));
@@ -507,7 +568,7 @@ export function startHub(oz) {
     if (mountain.isOpen) mountain.finish();
     if (st.engine) game.attachMountain(st.engine); else if (st.engineFailed) game.mountainFailed = true;
     if (station.isOpen) station.close();
-    Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, lastNews: game.news(0).filter((n) => n.major).pop() || null });
+    Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, budgetNote: null, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
     el.election.hidden = true; electionCheck(false);
     strip.reset(game);
@@ -553,8 +614,18 @@ export function startHub(oz) {
     if (e.key === "Escape" && overview.isOpen) { overview.close(); return; }
     // Enter plays the month; Space clicks whatever is under the pointer (the same on every map in OzBot, hub/nav/oz-nav.js)
     if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement) && !(e.target instanceof HTMLAnchorElement)) { e.preventDefault(); decideOrPlay(); }
-    if (e.key === " " && !(e.target instanceof HTMLButtonElement) && !e.repeat) { e.preventDefault(); spaceClick(); }
-    if (e.key === "Escape") { if (st.menu) { st.menu = false; renderMenu(); } else if (sx.escape()) { /* closed a popup */ } else if (st.side) closeSide(); else if (st.drawer) closeDrawer(); }
+    // While a response card is up, Space does not click under the pointer: the card appears wherever the pointer
+    // happens to be, and a press meant for the clock must not answer a costly question. (Tab and Enter, or a click, choose.)
+    if (e.key === " " && !(e.target instanceof HTMLButtonElement) && !e.repeat) { e.preventDefault(); if (el.decision.hidden) spaceClick(); }
+    if (e.key === "Escape") {
+      const help = document.getElementById("help"), adv = window.advisors;
+      if (st.menu) { st.menu = false; renderMenu(); }
+      else if (help && help.style.display !== "none") help.style.display = "none";
+      else if (adv && adv.st.panel) adv.closePanel();
+      else if (sx.escape()) { /* closed a popup */ }
+      else if (st.side) closeSide(); else if (st.drawer) closeDrawer();
+      else if (adv && adv.escape) adv.escape();
+    }
   }, true);
   window.addEventListener("beforeunload", autosaveClosing);
   window.addEventListener("pagehide", autosaveClosing);

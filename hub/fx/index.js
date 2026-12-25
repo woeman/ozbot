@@ -27,7 +27,7 @@ const hashKey = (k) => { let h = 2166136261; for (let i = 0; i < k.length; i++) 
 export const FX_TYPES = Object.keys(COLOUR);
 
 export function createFx(oz) {
-  const dummy = { sync() {}, flow() {}, pulse() {}, setQuality() {}, setPaused() {}, clear() {}, dispose() {}, stats: () => ({ ready: false }), ready: false };
+  const dummy = { sync() {}, flow() {}, pulse() {}, month() {}, setQuality() {}, setPaused() {}, clear() {}, dispose() {}, stats: () => ({ ready: false }), ready: false };
   if (!oz || !oz.renderer || !oz.terrain || typeof oz.renderer.render !== "function") return dummy;
   let fx = dummy;
   try { fx = build(oz); } catch (e) { console.warn("Map effects are off:", e); }
@@ -294,7 +294,12 @@ function build(oz) {
       a.U.uColor.value.set(o.colour || "#f2c14a"); a.U.uDash.value = Math.max(2, (k.dash * len) / 900); a.U.uWidth.value = k.width;
       a.live = true; a.landed = false; a.t0 = now; a.ms = ms; a.colour = o.colour || "#f2c14a"; a.to = t; a.mesh.visible = true; a.U.uProg.value = calm ? 1 : 0; a.U.uAlpha.value = 0;
     }
-    if (o.label) { const c = chip(o.label, o.colour || "#f2c14a", "flow"); c.pos.set(ax, ay + 6, az); c.until = now + ms; c.flow = true; }
+    if (o.label) {
+      // one label a place: a new announcement from Martin Place or Canberra replaces the last one there, so an old
+      // cash rate never sits on the map beside (or under) the new one
+      for (const old of chips) if (old.used && old.flow && Math.abs(old.pos.x - ax) < 1 && Math.abs(old.pos.z - az) < 1) { dropChip(old); old.flow = false; }
+      const c = chip(o.label, o.colour || "#f2c14a", "flow"); c.pos.set(ax, ay + 6, az); c.until = now + ms; c.flow = true; c.month = st.month;
+    }
     pulse({ lon: o.from.lon, lat: o.from.lat, colour: o.colour, radiusKm: 70 });
   }
   function pulse(o) {
@@ -408,6 +413,11 @@ function build(oz) {
     for (const p of free.points) p.geometry.setDrawRange(0, n);
     fx.pointsPerEvent = n;
   }
+  /**
+   * A month has passed on the hub. Announcement labels are timed on the layer's own clock, which slows with the frame
+   * rate, so on a slow machine or at 4x speed a label could outlive its news by months. Three months is the limit.
+   */
+  function month() { st.month = (st.month || 0) + 1; for (const c of chips) if (c.used && c.flow && st.month - (c.month || 0) >= 3) { dropChip(c); c.flow = false; } }
   function setPaused(on) { st.paused = !!on; group.visible = !on; layer.style.display = on ? "none" : ""; st.last = 0; }
   function clear() {
     for (const e of [...ents.values()]) freeEntity(e);
@@ -425,7 +435,7 @@ function build(oz) {
   }
   /** Test helper: run the layer's clock forward by `seconds` without waiting for frames. */
   function warp(seconds) { for (let t = 0; t < seconds; t += 0.1) frame(0.1); }
-  const fx = { warp, sync, flow, pulse, setQuality, setPaused, clear, dispose, pointsPerEvent: NPTS, ready: true,
+  const fx = { warp, sync, flow, pulse, month, setQuality, setPaused, clear, dispose, pointsPerEvent: NPTS, ready: true,
     stats: () => ({ ready: !!st.scene, events: ents.size, arcs: arcs.filter((a) => a.live).length, pulses: pulses.filter((p) => p.live).length, updateMs: +st.ms.toFixed(3), quality: st.quality, calm }) };
   return fx;
 }

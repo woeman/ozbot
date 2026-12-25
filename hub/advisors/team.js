@@ -1,7 +1,7 @@
 // The advisory team. Six economists from Will's AGORA character pack, each with a desk in the hub.
 // Their lines are written for a first-year student: what is happening, why, and what could be done.
 export const TEAM = [
-  { id: "smith", name: "Adam Smith", short: "Smith", years: "1723–1790", desk: "Chief of staff", covers: "Markets and the five businesses", colour: "#5fa37a",
+  { id: "smith", name: "Adam Smith", short: "Smith", years: "1723–1790", desk: "Chief of staff", covers: "Markets and the six businesses", colour: "#5fa37a",
     bio: "Wrote The Wealth of Nations. Interested in how prices guide millions of separate decisions, and in what businesses actually face.",
     hello: "Good day. I run the office. I will tell you what the businesses on the map are feeling, and point you to the right colleague." },
   { id: "keynes", name: "John Maynard Keynes", short: "Keynes", years: "1883–1946", desk: "Treasury adviser", covers: "The Budget, spending and tax", colour: "#c9a65b",

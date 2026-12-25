@@ -174,3 +174,58 @@ test("programmes cost money while they run and can be cancelled", () => {
   g.setProgram("hazardReduce", false);
   assert.ok(Math.abs(g.fiscal().find((l) => l.key === "purchasesAdj").current - base) < 1e-9);
 });
+
+// ---- playtest fixes, December 2026
+test("an emergency cut is not offered at the floor, and a headline never claims a cut that did not happen", async () => {
+  const { HubGame } = await import("../hub/game.js");
+  const g = new HubGame({ seed: 11, events: false, seats: { rba: "player", treasurer: "auto" } });
+  g.eco.ms.cash = 0.1; g._refresh();
+  g.triggerEvent("megafire", "severe");
+  const d = g.decisions("rba")[0];
+  assert.ok(d && !d.cards.some((c) => c.cash < 0), "no cut cards at 0.10%");
+  assert.match(d.note, /cannot go below 0\.10%/);
+  assert.ok(d.cards.some((c) => c.id === d.advice), "the advice is one of the cards on offer");
+  // the engine itself, if a cut is played anyway (an old save, the autopilot): the headline tells the truth
+  const before = g.news(0).length; g.shocks.respond(g.eco, d.key, "rba", "cut25", "player");
+  const n = g.news(0).slice(before).find((x) => x.response === "cut25");
+  assert.match(n.headline, /no room left to cut/); assert.equal(g.eco.ms.cash, 0.1);
+  // part of a cut: at 0.20% a quarter-point cut reaches the floor and says so; a full one says what it did, in plain words
+  const h = new HubGame({ seed: 11, events: false, seats: { rba: "player", treasurer: "auto" } });
+  h.triggerEvent("megafire", "severe");
+  const full = h.decisions("rba")[0]; assert.ok(full.cards.some((c) => c.id === "cut25")); assert.equal(full.note, null);
+  h.respond(full.key, "rba", "cut25");
+  assert.match(h.news(0).find((x) => x.response === "cut25").headline, /by 0\.25 of a percentage point/);
+});
+
+test("what follows a cyclone depends on where it crossed", async () => {
+  const { HubGame } = await import("../hub/game.js");
+  const after = (place) => { const g = new HubGame({ seed: 3, events: false }); g.triggerEvent("cyclone", "severe", place); for (let i = 0; i < 4; i++) g.step(); return g.news(0).filter((n) => n.kind === "effect").map((n) => `${n.source}: ${n.headline}`).join(" | "); };
+  assert.match(after("cairns"), /Queensland: Banana and sugar prices climb/);
+  assert.match(after("whitsundays"), /Queensland: Cane growers around Mackay/);
+  for (const p of ["broome", "darwin"]) { const t = after(p); assert.ok(!/[Bb]anana|sugar|[Cc]ane/.test(t), `${p}: ${t}`); assert.match(t, /Roads and the port stay shut/); }
+  assert.match(after("hedland"), /Iron ore jumps/); assert.ok(!/Banana/.test(after("hedland")));
+});
+
+test("a place that is two places takes a plural verb, and home events are not filed under World", async () => {
+  const { agree, worldSource } = await import("../hub/shocks/engine.js");
+  assert.equal(agree("Karratha and Dampier battens down as Cyclone Odin passes", { place: "Karratha and Dampier" }), "Karratha and Dampier batten down as Cyclone Odin passes");
+  assert.equal(agree("Broome battens down as Cyclone Odin passes", { place: "Broome" }), "Broome battens down as Cyclone Odin passes");
+  assert.equal(worldSource({ id: "political_scandal" }), "Canberra"); assert.equal(worldSource({ id: "skills_shortage" }), "Economy");
+  assert.equal(worldSource({ id: "share_crash" }), "Markets"); assert.equal(worldSource({ id: "china_stimulus" }), "World");
+});
+
+test("a drought that outlasts its first term is shown as ongoing, not as a countdown stuck at two months", async () => {
+  const { HubGame } = await import("../hub/game.js");
+  const g = new HubGame({ seed: 5, events: false });
+  const rec = g.triggerEvent("drought", "major");
+  // hold the hub's own drought stage on, the way a dry spell does, and run past the first term
+  const first = rec.months; let sawOngoing = false, stuck = 0;
+  for (let i = 0, n = first + 8; i < n; i++) {
+    for (const d of Object.values(g.shocks.s.drought)) if (d.key === rec.key) d.stage = Math.max(d.stage, 2);
+    g.step();
+    const e = g.events().find((x) => x.key === rec.key); if (!e) break;
+    if (e.ongoing) sawOngoing = true; else if (i > first && e.monthsLeft === 2) stuck++;
+  }
+  assert.ok(stuck <= 1, `countdown stuck at 2 months for ${stuck} months`);
+  assert.ok(sawOngoing, "once past its first term the drought reads as ongoing");
+});

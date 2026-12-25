@@ -73,3 +73,19 @@ test("the scorecard lights and the seat goals read the live game, and the goal s
   assert.equal(HubGame.load(old).goal().mode, "campaign");
   assert.equal(GOAL.need, 18);
 });
+
+test("after the election the banner counts the new term, and does not stay frozen on the result", () => {
+  // voted out with no good months, then eight good months in the new term: the playtest's "Voted out · 0 of 12" for five years
+  const s = goalState(series(52, (i) => (i > 44 ? [2.5, 4.9] : [3.5, 5.9])));
+  assert.equal(s.over, true); assert.equal(s.result, "out"); assert.equal(s.good, 0, "the campaign's own count is kept");
+  assert.deepEqual(s.after, { months: 12, good: 8, streak: 8 });
+  assert.match(s.label, /New term · 8 good months of 12 since the election/);
+  assert.equal(s.status, "ok"); assert.ok(Math.abs(s.value - 8 / GOAL.need) < 1e-9);
+  assert.match(s.note, /voted out, with 0 good months.*What is counted now: good months in the new term.*This month is a good month/);
+  // on election night itself the result stands
+  const night = goalState(series(40, () => [3.5, 5.9]));
+  assert.equal(night.after, undefined); assert.match(night.label, /Voted out · 0 of/); assert.equal(night.status, "lost");
+  // a bad month in the new term says why
+  const bad = goalState(series(45, () => [3.5, 5.9]));
+  assert.equal(bad.status, "warn"); assert.match(bad.note, /Not a good month: inflation 3\.5% is above the band/);
+});

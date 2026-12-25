@@ -1,8 +1,9 @@
 // "State of the Nation": one screen with everything at a glance. The national scorecard with traffic lights and
 // sparklines, the goal, both seats, every business, the shocks under way, the headlines and the season.
 // Built only when it is opened and again when a month passes while it is open; the map stops drawing under it.
-import { h, put, clear, dateLabel } from "./dom.js";
+import { h, put, clear, dateLabel, srcLabel, outputWords } from "./dom.js";
 import { scorecard, seatGoals } from "../goal.js";
+import { bigEvents, eventClock, eventPlace } from "./shocks-ui.js";
 import { SITES, RBA_STANCES, TREASURER_STYLES } from "../game.js";
 import { SITE_VIEW } from "../pre.js";
 import { money } from "../farm/screen.js";
@@ -25,7 +26,7 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     const s = g.goal();
     return h("section", { class: "ov-card ov-goal" },
       h("h3", { text: s.mode === "campaign" ? "The campaign" : "The sandbox" }),
-      h("div", { class: "gt", text: s.title }),
+      h("div", { class: "gt", text: s.term ? s.term.title : s.title }),
       meter(s.value, s.status),
       h("div", { class: "gl" }, h("span", { text: s.label }), s.mode === "campaign" && !s.over ? h("span", { text: `${s.total - s.monthsLeft} of ${s.total} months played` }) : s.best ? h("span", { text: `Longest run ${s.best}` }) : null),
       h("p", { class: "gn", text: s.note }),
@@ -107,8 +108,7 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     const standIn = (id) => {
       const m = g.manager(id);
       if (!m) return { id, st: "info", word: "Steady", fig: "The first report comes next month.", health: 0.7, run: "Stand-in", runTip: "A stand-in manager runs this business until its own game is connected" };
-      const a = Math.round(m.activity * 100);
-      return { id, st: m.health >= 55 ? "ok" : m.health >= 30 ? "warn" : "bad", word: m.status, fig: `Output ${a > 0 ? "+" : a < 0 ? "−" : ""}${Math.abs(a)}% on a normal month · health ${Math.round(m.health)}/100` + (m.why && m.why.length ? ` · ${m.why[0]}` : ""), health: m.health / 100, run: "Stand-in", runTip: "A stand-in manager runs this business until its own game is connected" };
+      return { id, st: m.health >= 55 ? "ok" : m.health >= 30 ? "warn" : "bad", word: m.status, fig: `Output ${outputWords(m.activity).toLowerCase()} · health ${Math.round(m.health)}/100` + (m.why && m.why.length ? ` · ${m.why[0]}` : ""), health: m.health / 100, run: "Stand-in", runTip: "A stand-in manager runs this business until its own game is connected" };
     };
     const mv = g.mountainView();
     return [
@@ -134,15 +134,17 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
       })));
   }
   function worldCard(g) {
-    const ev = g.events().filter((e) => e.stage !== "recovery").slice(0, 4);
+    // the same order as the rail under the seats: the worst first, and whatever does not fit is counted, never dropped silently
+    const all = g.events().filter((e) => e.stage !== "recovery"), big = bigEvents(all), ev = big.slice(0, 5), rest = all.length - ev.length;
     const news = g.news(0).filter((n) => n.major || n.kind === "shock" || n.kind === "economy").slice(-5).reverse();
     return h("section", { class: "ov-card ov-world" },
       h("h3", { text: "Events under way" }),
       ev.length ? ev.map((e) => h("button", { class: "ov-shock " + (e.tone || ""), title: "Show on the map and explain", onclick: () => close(() => go.event(e)) },
-        h("span", { "aria-hidden": "true" }, e.icon), h("span", null, h("b", { text: e.title }), " ", h("small", { text: e.state === "national" ? "National" : e.place })), h("small", { text: e.stage === "warning" ? "starting" : e.monthsLeft > 0 ? `${e.monthsLeft} mo left` : "easing" })))
-        : h("p", { class: "dim small", style: "margin:0", text: "A quiet country. Nothing out of the ordinary is under way." }),
+        h("span", { "aria-hidden": "true" }, e.icon), h("span", null, h("b", { text: e.title }), " ", h("small", { text: eventPlace(e) })), h("small", { text: eventClock(e).replace(/ mo$/, " mo left") })))
+        : all.length ? null : h("p", { class: "dim small", style: "margin:0", text: "A quiet country. Nothing out of the ordinary is under way." }),
+      rest > 0 ? h("p", { class: "dim small", style: "margin:2px 0 0", text: `and ${rest} ${ev.length ? "more" : "smaller"} ${rest === 1 ? "event" : "events"} around the country. Click one on the map to read about it.` }) : null,
       h("h3", { text: "Recent headlines" }),
-      news.length ? h("ul", { class: "ov-list ov-news" }, news.map((n) => h("li", null, h("span", { class: "when", text: `${dateLabel(n.date)} · ${n.source}` }), (n.icon ? n.icon + " " : "") + n.headline)))
+      news.length ? h("ul", { class: "ov-list ov-news" }, news.map((n) => h("li", null, h("span", { class: "when", text: `${dateLabel(n.date)} · ${srcLabel(n.source)}` }), (n.icon ? n.icon + " " : "") + n.headline)))
         : h("p", { class: "dim small", style: "margin:0", text: "No news yet. Press Play." }),
       h("div", { class: "row", style: "margin-top:auto;padding-top:8px" }, h("button", { onclick: () => close(() => go.news()) }, "All the news")));
   }

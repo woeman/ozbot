@@ -62,6 +62,7 @@ test("a seat decision on the map comes before the farm's month", () => {
   assert.equal(req.ok, false); assert.match(req.reason, /March/);
   const h = new HubGame({ seed: 5 }); run(h, 3); h.setSeat("rba", "player"); h.farmOpen(); // April: the Board meets in May
   assert.equal(h.gate()?.seat, "rba"); assert.match(h.farmMonthRequest().reason, /Reserve Bank/);
+  assert.equal(h.farmMonthRequest().economy.date, h.snap.date, "a blocked month still tells the farm the economy on the board");
   g.farmClose(); g.decideRate(4.85); run(g, 1);
   assert.equal(g.snap.date, "2027-02");
 });

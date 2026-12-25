@@ -1775,9 +1775,15 @@ var Game = class _Game {
     const W = (c.rain + c.moist0 + remain) / cr.water;
     return { y: cr.yPot * this.waterFactor(W) * this.nFactor(p.soil, c.n, W) * meta.fert * (0.85 + p.soil / 100 * 0.3) * c.rotF * c.sowF * c.damage * (this.S.staff.agronomist ? 1.04 : 1) * (this.S.own.precision ? 1.02 : 1), W, left };
   }
-  pastureNow() {
-    const m = this.moy(), growth = [0.55, 0.55, 0.75, 0.8, 0.7, 0.55, 0.55, 0.7, 1.25, 1.4, 1.15, 0.7][m];
-    const rr = this.S.climate.rain.slice(-3), r3 = rr.reduce((a, b) => a + b, 0), m3 = [1, 2, 3].reduce((s, i) => s + RAIN_MEAN[(m - i + 12) % 12], 0);
+  /**
+   * What pasture and stubble can carry this month, in DSE: the season, the last three months of rain, the soil,
+   * and country burnt by a fire. The month step and the stock tab both read it here, so they cannot disagree.
+   * `ahead` is 1 before the month's own rain has fallen (the stock tab, which sees the three months before) and
+   * 0 once it is in the record (the month step).
+   */
+  pastureCap(m = this.moy(), ahead = 0) {
+    const S = this.S, growth = [0.55, 0.55, 0.75, 0.8, 0.7, 0.55, 0.55, 0.7, 1.25, 1.4, 1.15, 0.7][m];
+    const r3 = S.climate.rain.slice(-3).reduce((a, b) => a + b, 0), m3 = [0, 1, 2].reduce((s, i) => s + RAIN_MEAN[(m - ahead - i + 12) % 12], 0);
     const rf = Math.pow(clamp2(r3 / m3, 0.25, 1.4), 0.8);
     let cap = 0;
     for (const p of this.active()) {
@@ -1785,7 +1791,23 @@ var Game = class _Game {
       if (p.use === "pasture") cap += ha * 7 * growth * rf * (0.7 + p.soil / 100 * 0.6) * (p.estab > 0 ? 0.3 : 1);
       else if (!p.crop && p.sinceHarvest < 5) cap += ha * 1.8 * rf;
     }
-    return { cap, demand: this.dse() };
+    if (S.mods.burnt > S.t) cap *= 0.45;
+    return cap;
+  }
+  /**
+   * How many lambs have to be left for April to hold the flock at its target: ewe lambs (48% of them) fill the gap
+   * between the target and the ewes left after February's cull. A read-out for the stock tab; it changes nothing.
+   */
+  replacementsNeeded() {
+    const f = this.S.flock, m = this.moy(), cullAhead = m >= 4 || m <= 1;
+    const ewes = f.ewes * (cullAhead ? 1 - this.cullRate : 1);
+    return Math.max(0, Math.ceil((f.target - ewes) / 0.48));
+  }
+  get cullRate() {
+    return 0.18;
+  }
+  pastureNow() {
+    return { cap: this.pastureCap(this.moy(), 1), demand: this.dse(), burnt: this.S.mods.burnt > this.S.t };
   }
   labourNow() {
     const S = this.S, m = this.moy(), st = S.staff;
@@ -1810,6 +1832,26 @@ var Game = class _Game {
     if (ins !== "none") this.learn("insurance");
     if (ins === "mpci") this.learn("moral-hazard");
     return null;
+  }
+  /** What this month's sowing and pasture orders will cost when the month runs. A read-out: it changes nothing. */
+  plannedSpend() {
+    const S = this.S;
+    let nLeft = S.mods.nPrepaid || 0, sum = 0;
+    for (const p of S.paddocks) {
+      const o = p.order;
+      if (!o) continue;
+      const ha = this.meta(p.id).ha;
+      if (o.kind === "sow") {
+        const kgN = o.n * ha * (S.own.precision ? 0.94 : 1), pre = Math.min(nLeft, kgN);
+        nLeft -= pre;
+        sum += this.cropCost(o.crop) * ha + (kgN - pre) * this.nPrice() + this.insPremium(p, o.crop, o.n, o.ins);
+      } else if (o.kind === "pasture") sum += 165 * ha * S.macro.costIdx;
+    }
+    return sum;
+  }
+  /** Cash and unused overdraft: what can be spent before the bank steps in. */
+  headroom() {
+    return this.S.cash + this.S.odLimit;
   }
   orderPasture(id) {
     const p = this.pad(id);
@@ -2107,6 +2149,14 @@ var Game = class _Game {
     const S = this.S, m = this.moy(), t = S.t;
     const R = this.report = { t, m, items: [], news: [], jobs: { sow: [], harvest: [], pasture: [] }, weather: {}, cash0: S.cash, nw0: this.netWorthMarket(), profit0: this.profitYTD(), events: [], learned: [] };
     const item = (text, amt) => R.items.push({ text, amt });
+    R.pre = { cash: 0, profit: 0 };
+    for (const e of S.ledger.journal) {
+      if (e.t !== t || e.d.startsWith("Opening balances")) continue;
+      for (const [a, v] of e.l) {
+        if (a === "cash") R.pre.cash += v;
+        else if (ACCT[a][0] === "R" || ACCT[a][0] === "X") R.pre.profit -= v;
+      }
+    }
     if (m === 6) this.insRenew(R);
     if (m === 2 && t > 0) this.setEnso();
     for (const s of (S.sched || []).filter((x) => x.t <= t)) SCHED[s.type]?.(this, s);
@@ -2382,6 +2432,8 @@ var Game = class _Game {
       by[k] = (by[k] || 0) + c[1];
     }
     R.cashBy = Object.entries(by).filter(([, v]) => Math.abs(v) > 1).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+    R.cashM = R.cash1 - R.cash0 + R.pre.cash;
+    R.profitMonth = R.profitM + R.pre.profit;
     R.learned = this.takeNewConcepts();
     R.closed = true;
     return R;
@@ -2556,16 +2608,7 @@ var Game = class _Game {
   }
   livestockStep(m, R, item, rain, dryness, strain) {
     const S = this.S, f = S.flock;
-    const growth = [0.55, 0.55, 0.75, 0.8, 0.7, 0.55, 0.55, 0.7, 1.25, 1.4, 1.15, 0.7][m];
-    const r3 = S.climate.rain.slice(-3).reduce((a, b) => a + b, 0), m3 = [0, 1, 2].reduce((s, i) => s + RAIN_MEAN[(m - i + 12) % 12], 0);
-    const rf = Math.pow(clamp2(r3 / m3, 0.25, 1.4), 0.8);
-    let cap = 0;
-    for (const p of this.active()) {
-      const ha = this.meta(p.id).ha;
-      if (p.use === "pasture") cap += ha * 7 * growth * rf * (0.7 + p.soil / 100 * 0.6) * (p.estab > 0 ? 0.3 : 1);
-      else if (!p.crop && p.sinceHarvest < 5) cap += ha * 1.8 * rf;
-    }
-    if (S.mods.burnt > S.t) cap *= 0.45;
+    const cap = this.pastureCap(m);
     const demand = this.dse();
     const deficit = Math.max(0, demand - cap);
     R.pasture = { cap, demand };
@@ -2622,7 +2665,7 @@ var Game = class _Game {
       this.learnAll(["exchange-rate", "price-taker"]);
     }
     if (m === 1) {
-      const n = Math.round(f.ewes * 0.18);
+      const n = Math.round(f.ewes * this.cullRate);
       if (n > 0) {
         const pr = this.ewePrice() * 0.62, amt = n * pr;
         this.post(`Sold ${n} cull-for-age ewes`, [["cash", amt], ["livestock", -amt]], "op:stock");
@@ -2824,10 +2867,14 @@ var Game = class _Game {
     const ebit = is.pbt + this.bal("xInt");
     return { roa: ebit / am, roe: is.np / nw, eqr: nw / am, lvr: this.totalDebt() / this.landMarket(), margin: is.rev > 0 ? is.np / is.rev : 0 };
   }
+  // Stock the bank can make you sell when the overdraft is blown: only above `min` head, and down to `keep`.
+  get forcedStock() {
+    return { min: 400, keep: 300, name: "ewes" };
+  }
   solvency(R, item) {
     const S = this.S;
     if (S.cash < -S.odLimit) {
-      item("You hit your overdraft limit. The bank forced sales to cover it.");
+      const sold = [];
       for (const c of GRAINS) {
         if (S.cash >= -S.odLimit) break;
         const s = S.silo[c];
@@ -2838,33 +2885,43 @@ var Game = class _Game {
           s.t -= tt;
           s.v -= carry;
           this.post(`Forced sale of ${Math.round(tt)} t ${c}`, [["cash", pr], ["grain", -carry], ["revMkt", -(pr - carry)]], "op:receipts");
+          sold.push(`${Math.round(tt).toLocaleString("en-AU")} t of ${CROPS[c].name.toLowerCase()}`);
         }
       }
-      if (S.cash < -S.odLimit && S.flock.ewes > 400) {
-        const n = Math.min(S.flock.ewes - 300, Math.ceil((-S.odLimit - S.cash) / (this.ewePrice() * 0.88)));
+      const fs = this.forcedStock;
+      if (S.cash < -S.odLimit && S.flock.ewes > fs.min) {
+        const n = Math.min(S.flock.ewes - fs.keep, Math.ceil((-S.odLimit - S.cash) / (this.ewePrice() * 0.88)));
         const pr = this.ewePrice() * 0.88, amt = n * pr;
         S.flock.ewes -= n;
-        this.post(`Forced sale of ${n} ewes`, [["cash", amt], ["livestock", -amt]], "op:stock");
+        this.post(`Forced sale of ${n} ${fs.name}`, [["cash", amt], ["livestock", -amt]], "op:stock");
+        sold.push(`${n.toLocaleString("en-AU")} ${fs.name}`);
       }
+      const sales = sold.length ? `The bank forced the sale of ${sold.length > 1 ? sold.slice(0, -1).join(", ") + " and " + sold[sold.length - 1] : sold[0]}` : "";
       if (S.cash < -S.odLimit) {
         const amt = -S.odLimit - S.cash + 5e4;
         if (this.equityRatio() > 0.4) {
           S.loans.push({ id: "emerg" + S.t, name: "Emergency loan (3 yr)", bal: amt, margin: 6, months: 36, kind: "term" });
           this.post("Emergency loan from the bank", [["cash", amt], ["loans", -amt]], "fin:draw");
           this.news("The bank granted an emergency loan at a punishing rate.");
+          item(`You went past your overdraft limit. ${sales ? sales + ", and covered the rest with an emergency loan." : "There was nothing the bank could sell quickly, so it covered the gap with an emergency loan."}`);
         } else {
           S.over = true;
           S.ended = "receivership";
+          this.news(`Rural Bank has appointed receivers to ${S.farmName}.`);
+          item(`You went past your overdraft limit. ${sales ? sales + ". It was not enough, and" : "There was nothing left to sell quickly, and"} with so little of the farm still yours the bank would not lend more. It has appointed receivers.`);
         }
-      }
+      } else item(`You went past your overdraft limit. ${sales} to bring you back inside it.`);
       S.rep -= 2;
       this.learnAll(["working-capital", "covenants"]);
       if (S.mods.drought > S.t) S.stats.droughtForced = true;
     }
     const eqr = this.equityRatio();
-    if (eqr < 0.35 && !S.over) {
+    if (S.over && S.ended === "receivership") {
+    } else if (eqr < 0.35 && !S.over) {
       S.over = true;
       S.ended = "receivership";
+      this.news(`Rural Bank has appointed receivers to ${S.farmName}.`);
+      item("Your share of the farm fell below 35%, the floor in the loan covenant. The bank has appointed receivers.");
     } else if (eqr < 0.5) {
       if (!S.ev.flags.covWarn || S.t - S.ev.flags.covWarn > 6) {
         S.ev.flags.covWarn = S.t;
@@ -2901,6 +2958,11 @@ var Game = class _Game {
   }
   drawEvents(m, R) {
     const S = this.S, ctx = this;
+    if (S.over && S.ended === "receivership") {
+      S.ev.pending.length = 0;
+      S.ins.queue.length = 0;
+      return;
+    }
     const due = S.ev.pending.splice(0);
     const elig = EVENTS.filter((e) => !e.forced && !(e.once && S.ev.seen[e.id]) && !(S.ev.cooldown[e.id] > S.t) && (!e.when || e.when(ctx, m)));
     let n = 0;
@@ -2943,14 +3005,14 @@ var Game = class _Game {
   }
   // Final appraisal at the end of the game, scored like a credit rating.
   appraisal() {
-    const S = this.S, h0 = 4392800, nw = this.ownerNetWorth() + (S.ended === "sold" ? S.saleBonus || 0 : 0);
+    const S = this.S, h0 = this.linked && S.hist.length ? S.hist[0].nw : 4392800, nw = this.ownerNetWorth() + (S.ended === "sold" ? S.saleBonus || 0 : 0);
     const years = Math.max(1, S.t / 12), cagr = Math.pow(Math.max(0.01, nw / h0), 1 / years) - 1;
     const soil = this.active().reduce((s, p) => s + p.soil, 0) / this.active().length;
     const learned = Object.keys(S.concepts).length, total = Object.keys(CONCEPTS).length;
     let pts = clamp2((cagr * 100 + 2) * 6, 0, 60) + clamp2((soil - 40) * 0.6, 0, 20) + clamp2((S.rep - 40) * 0.35, 0, 15) + learned / total * 10;
     if (S.ended === "receivership") pts = Math.min(pts, 8);
     const grade = pts >= 80 ? "AAA" : pts >= 70 ? "AA" : pts >= 60 ? "A" : pts >= 50 ? "BBB" : pts >= 40 ? "BB" : pts >= 30 ? "B" : pts >= 15 ? "CCC" : "D";
-    return { nw, cagr, soil, rep: S.rep, learned, total, pts: Math.round(pts), grade };
+    return { nw, cagr, soil, rep: S.rep, learned, total, pts: Math.round(pts), grade, h0, months: S.t };
   }
 };
 Object.assign(Game.prototype, InsuranceMethods);
@@ -3083,18 +3145,25 @@ function applyRegion() {
   if (cov) cov.choices = (g) => {
     const n = Math.max(0, Math.min(Math.round(g.S.flock.ewes * 0.3), g.S.flock.ewes - STOCK_TRADE.floor));
     return [
-      { label: `Sell ${n} cows and put it against the mortgage`, sub: `Raises about $${Math.round(n * g.ewePrice() * 0.96).toLocaleString("en-AU")}`, act: (g2) => {
+      ...n >= 1 ? [{ label: `Sell ${n} ${n === 1 ? "cow" : "cows"} and put it against the mortgage`, sub: `Raises about $${Math.round(n * g.ewePrice() * 0.96).toLocaleString("en-AU")}`, act: (g2) => {
         const before = g2.S.cash;
         g2.sellEwes(n);
         g2.repay("mortgage", g2.S.cash - before);
-      } },
-      { label: "Tell Diane you'll trade out of it", sub: "No change. Risky if the season turns." }
+      } }] : [],
+      { label: "Tell Diane you'll trade out of it", sub: n >= 1 ? "No change. Risky if the season turns." : "The herd is already down to its last breeders, so there are no cows to sell. Risky if the season turns." }
     ];
   };
 }
 var CattleMethods = {
   get stockTrade() {
     return STOCK_TRADE;
+  },
+  get cullRate() {
+    return 0.15;
+  },
+  // When the overdraft is blown the bank sells cows down to the breeders the stock screen also keeps back.
+  get forcedStock() {
+    return { min: STOCK_TRADE.floor + 5, keep: STOCK_TRADE.floor, name: "cows" };
   },
   ewePrice() {
     return this.lambPrice() * 1.45;
@@ -3141,9 +3210,10 @@ var CattleMethods = {
   expYield(p, c, n, W, m) {
     return this.baseExpYield(p, c, c === "canola" ? Math.max(n, 90) : n, W, m);
   },
-  pastureCap() {
-    const S = this.S, m = this.moy(), growth = PASTURE_GROWTH[m];
-    const r3 = S.climate.rain.slice(-3).reduce((a, b) => a + b, 0), m3 = [0, 1, 2].reduce((s, i) => s + RAIN_MEAN[(m - i + 12) % 12], 0);
+  // As in sim.js: `ahead` is 1 for the stock tab (before the month's rain) and 0 in the month step. Burnt country is in here.
+  pastureCap(m = this.moy(), ahead = 0) {
+    const S = this.S, growth = PASTURE_GROWTH[m];
+    const r3 = S.climate.rain.slice(-3).reduce((a, b) => a + b, 0), m3 = [0, 1, 2].reduce((s, i) => s + RAIN_MEAN[(m - ahead - i + 12) % 12], 0);
     const rf = Math.pow(clamp3(r3 / m3, 0.25, 1.4), 0.8);
     let cap = 0;
     for (const p of this.active()) {
@@ -3151,15 +3221,15 @@ var CattleMethods = {
       if (p.use === "pasture") cap += ha * 7 * growth * rf * (0.7 + p.soil / 100 * 0.6) * (p.estab > 0 ? 0.3 : 1);
       else if (!p.crop && p.sinceHarvest < 5) cap += ha * 1.8 * rf;
     }
+    if (S.mods.burnt > S.t) cap *= 0.45;
     return cap;
   },
   pastureNow() {
-    return { cap: this.pastureCap(), demand: this.dse() };
+    return { cap: this.pastureCap(this.moy(), 1), demand: this.dse(), burnt: this.S.mods.burnt > this.S.t };
   },
   livestockStep(m, R, item, rain, dryness, strain) {
     const S = this.S, f = S.flock;
-    let cap = this.pastureCap();
-    if (S.mods.burnt > S.t) cap *= 0.45;
+    const cap = this.pastureCap(m);
     const demand = this.dse(), deficit = Math.max(0, demand - cap);
     R.pasture = { cap, demand };
     if (deficit > 0) {
@@ -3210,7 +3280,7 @@ var CattleMethods = {
       item(`Branded and marked ${f.lambs.toLocaleString()} calves`, -c);
     }
     if (m === 1) {
-      const n = Math.round(f.ewes * 0.15);
+      const n = Math.round(f.ewes * this.cullRate);
       if (n > 0) {
         const pr = this.ewePrice() * 0.78, amt = n * pr;
         this.post(`Sold ${n} cull cows`, [["cash", amt], ["livestock", -amt]], "op:stock");
@@ -3263,7 +3333,24 @@ var CattleMethods = {
 
 // js/linked/words.js
 var PHRASES = [
-  ["dry sheep equivalents", "dry stock equivalents"],
+  // DSE is the grazing unit used for cattle as well as sheep, so it keeps its name and says what a cow counts for.
+  ["dry sheep equivalents (DSE)", "DSE, the standard grazing unit (a cow counts as about ten)"],
+  ["dry sheep equivalents", "DSE"],
+  // The district: Queensland bodies, Darling Downs country and seasons in place of the Riverina's.
+  ["Seasonal climate outlook, Riverina district", "Seasonal climate outlook, Darling Downs district"],
+  ["Riverina region, pest animal programme", "Darling Downs, pest animal programme"],
+  ["Local Land Services", "Biosecurity Queensland"],
+  ["Every New South Wales employer", "Every Queensland employer"],
+  ["every employer in New South Wales", "every employer in Queensland"],
+  ["SALTBUSH COUNTRY", "BRIGALOW COUNTRY"],
+  ["open plain, bluebush and red sandhills to the north", "black-soil plain and brigalow scrub to the north"],
+  ["cover bought at April sowing is cheaper", "cover bought at May sowing is cheaper"],
+  ["and sorghum from October to December.", "sorghum from October to December, and cotton in October and November."],
+  ["Runs three headers from Griffith to the Victorian border. Sleeps in the cab in November.", "Runs three headers from the Downs to the border rivers. Sleeps in the cab in November."],
+  ["Parts are coming from Melbourne.", "Parts are coming from Toowoomba."],
+  ["Wool broker", "Livestock agent"],
+  ["Yarran Wool Brokers", "Dalby Livestock Agents"],
+  ["Has classed wool on every board in the valley. Knows the buyers in Melbourne by first name.", "Has sold cattle through every saleyard on the Downs. Knows the meatworks buyers by first name."],
   [
     "The sheep year: rams join the ewes in March, lambs arrive in August, shearing is in September, older ewes are culled each February, and unsold lambs go to market in April.",
     "The cattle year: the bulls go in with the cows in November, calves arrive in August and are branded in October, older cows are culled each February, and the weaners go to market in April."
@@ -3368,7 +3455,7 @@ var WORDS = {
   bleat: "low"
 };
 var WORD_RE = new RegExp("\\b(" + Object.keys(WORDS).sort((a, b) => b.length - a.length).join("|") + ")\\b", "gi");
-var QUICK = /sheep|fire season|ewe|lamb|flock|hogget|merino|wool|fleece|shear|canola|bleat|yarran|valley|oil\b|CAN1|bushfire|sowing|rainfall cover|award wages|melbourne/i;
+var QUICK = /sheep|fire season|ewe|lamb|flock|hogget|merino|wool|fleece|shear|canola|bleat|yarran|valley|oil\b|CAN1|bushfire|sowing|rainfall cover|award wages|melbourne|riverina|local land|new south wales|saltbush|bluebush|griffith/i;
 var cased = (from, to) => from === from.toUpperCase() && from.length > 1 ? to.toUpperCase() : from[0] === from[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
 function cattleWords(text) {
   if (typeof text !== "string" || !QUICK.test(text)) return text;
@@ -3481,6 +3568,23 @@ var LinkedGame = class extends Game {
     if (eco.date !== this.nextDate) throw new Error(`The farm is at ${this.nextDate} but was handed the economy for ${eco.date}.`);
     this.S.link.eco = eco;
   }
+  /**
+   * Show the economy of the month about to be played. Between months the farm's own figures are last month's, so
+   * the page asks the hub for this month's and the cash rate, inflation and dollar on screen match the map. The
+   * figures the month was last stepped with are kept in link.prev, so the month step still reports what changed.
+   * Returns true if anything on screen moved. Only the page calls this: a farm the hub runs itself never does.
+   */
+  previewEconomy(eco) {
+    const S = this.S, M = S.macro, L = S.link;
+    if (!eco || eco.date !== this.nextDate || S.over) return false;
+    const fx = clamp2(eco.aud, 0.4, 1.1);
+    if (M.cash === eco.cash && M.infl === eco.cpi && M.fx === fx) return false;
+    if (!L.prev) L.prev = { cash: M.cash, fx: M.fx };
+    M.cash = eco.cash;
+    M.infl = eco.cpi;
+    M.fx = fx;
+    return true;
+  }
   // ---------- Economy in ----------
   loanRate(l) {
     if (l.fixed && l.fixed.until > this.S.t) return l.fixed.rate;
@@ -3489,7 +3593,8 @@ var LinkedGame = class extends Game {
   }
   macroStep(m) {
     const S = this.S, M = S.macro, L = S.link, e = L.eco;
-    const cash0 = M.cash, fx0 = M.fx;
+    const cash0 = L.prev ? L.prev.cash : M.cash, fx0 = L.prev ? L.prev.fx : M.fx;
+    delete L.prev;
     M.infl = e.cpi;
     M.gap = e.gap;
     M.conf = e.conf;

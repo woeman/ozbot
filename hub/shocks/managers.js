@@ -28,7 +28,7 @@ const STORY = {
   },
   restaurants: {
     bushfire: () => "Kevin and Fred close all three Lorne venues as the Great Ocean Road is evacuated",
-    megafire: () => "Smoke empties Lorne in January; Kevin and Fred stand down the summer staff",
+    megafire: () => "Smoke empties Lorne in what should be the busy season; Kevin and Fred stand down staff",
     pandemic: () => "Lockdown: Kevin and Fred switch the bistro to takeaway and close the bar",
     gfc: () => "Bookings dry up at Kevin and Fred's fine diner; the bar is busier than ever",
     gridFailure: () => "Blackout spoils a week of stock in Kevin and Fred's cool rooms",
@@ -61,7 +61,7 @@ const STORY = {
     megafire: () => "Smoke taint: the Renmark vineyard's whites are tested and half are rejected",
     portStrike: () => "Renmark vineyard's export containers sit on the wharf as the strike drags on",
     pandemic: () => "Cellar door closed at the Renmark vineyard; online sales take off",
-    greatVintage: () => "The Renmark vineyard's shiraz is the best in a decade",
+    greatVintage: () => "The Renmark vineyard picks some of its best shiraz in years",
     exportDeal: () => "Renmark vineyard signs its first China order since the tariffs",
     commodityCrash: () => "The lower dollar makes the Renmark vineyard's export wine cheaper abroad",
     "*": (r) => `A hard month at the Renmark vineyard during ${lc(r.title)}`,

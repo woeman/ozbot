@@ -25,7 +25,7 @@ export function mountainPanel(game, { onPlay }) {
   const row = (k, val) => rows.push(h("span", { text: k }), h("span", { class: "v", text: val }));
   if (!d) return [h("h3", { text: "The company today" }), h("p", { class: "dim", text: v.failedToLoad ? "Jindabyne could not be loaded in this copy of OzBot, so the developer is running on its baseline." : "Loading Jindabyne: its hills, its 3,600 buildings and a library of simulated fires and storms. A few seconds." })];
   row("Cash at bank", money(d.cash));
-  row("Bank debt", `${money(d.debt)} (new loans at ${pct(d.loanRate, 2)})`);
+  row("Bank debt", `${money(d.debt)} (the company's construction loans, at ${pct(d.loanRate, 2)})`);
   row("Net worth", money(d.netWorth));
   row("Debt as a share of assets", pct(d.gearing * 100, 0));
   row("Projects under way", d.projects.length ? d.projects.map((p) => `${p.name}: ${p.units} × ${p.type.toLowerCase()}${p.stage === "approval" ? " (awaiting approval)" : ` (${Math.round(p.progress * 100)}% built)`}`).join("; ") : "None");
@@ -108,6 +108,7 @@ export function createMountainScreen(hooks) {
     if (!box || leaving) return;
     if (!box.classList.contains("ready")) return finish();
     post({ oz: "leaving" });
+    const back = box.querySelector("#mountainBack"); if (back) { back.textContent = "Leaving…"; back.disabled = true; }   // the page can take a moment to answer
     leaving = setTimeout(finish, 2500); // the page did not answer: close with the last month it reported
   }
   function finish() {

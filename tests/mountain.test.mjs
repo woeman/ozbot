@@ -87,3 +87,22 @@ test("a human Governor's meeting stops the month in Jindabyne until the rate is 
   assert.equal(rq.ok, false); assert.match(rq.reason, /Reserve Bank/);
   g.decideRate(4.85); assert.equal(g.mountainMonthRequest().ok, true);
 });
+
+test("the Jindabyne panel shows this month's loan rate as soon as the Bank moves, and the books do not change", () => {
+  const mk = () => new HubGame({ seed: 5, seats: { rba: "player", treasurer: "auto" }, events: false, mountainEngine: engine });
+  const g = mk();
+  let before = null;
+  for (let i = 0; i < 4; i++) {
+    if (g.gate()) g.decideRate(9);
+    before = g.snap.national.cash; assert.ok(!g.step().blocked);
+    if (g.snap.national.cash > before + 3) break;
+  }
+  assert.ok(g.snap.national.cash > before + 3, "the cash rate jumped this month");
+  const v = g.mountainView().status;
+  assert.equal(v.date, g.snap.date);
+  assert.ok(v.loanRate > g.snap.national.cash + 2, `new loans at ${v.loanRate}% in the month the cash rate went to ${g.snap.national.cash}%`);
+  // looking early changes nothing in the company's books: the same months with the preview switched off end the same
+  const a = mk(), b = mk(); const off = { ...api, previewEconomy: undefined }; b.mountain.api = off;
+  for (const x of [a, b]) for (let i = 0; i < 8; i++) { if (x.gate()) x.decideRate(7); assert.ok(!x.step().blocked); }
+  assert.deepEqual(a.mountainView().report, b.mountainView().report);
+});

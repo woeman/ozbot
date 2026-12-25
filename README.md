@@ -15,12 +15,15 @@ Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no
 
 - Choose a seat: Reserve Bank Governor, Treasurer, both, or Observe (both on autopilot).
 - **Play** runs one month at a time (Enter plays and pauses; Space clicks whatever is under the pointer). The clock stops when your seat owes a decision:
-  the Governor before each of the eight Board meetings a year, the Treasurer before the May Budget.
+  the Governor before each of the eight Board meetings a year, the Treasurer before the May Budget (asked as April
+  ends), and either seat when a disaster needs a response. A response card is answered with a click, never by Enter or Space.
+- The **Budget** screen adds your draft up in dollars as you move the sliders, warns before a very large giveaway
+  or squeeze, and sums up what you decided and what to watch (`hub/budget.js`).
 - Click a number on the top bar for its chart, the news line for the full news, and a map marker for
   what that business faces this month.
 - The **Markets** strip under the top bar trades through each month a day at a time. Month-end values are the
   economy's own; the daily moves between them and the share index are illustrative (see `hub/markets.js`).
-- **Map, Jobs, Growth, Housing, Rain** at the bottom right tint the states by that number.
+- **Map, Jobs, Growth, Housing, Rain** at the bottom right tint the states by that number, with a key to the colours.
 - Click the **Kurrajong Downs** marker at Dalby for the farm's own books, and **Play the farm** to run it yourself.
   A manager runs it while you are away. Finishing a month on the farm moves the whole country on a month.
 - **Events** sets off a drought, a cyclone, a Chinese property slump and so on, for testing.
@@ -45,6 +48,7 @@ Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no
 | `dist/advisors.js`, `dist/advisors-3d.js` | The advisers' own two bundles. `dist/hub.js` does not contain them and does not need them. |
 | `hub/shocks/` | Milestone 5. `catalogue.js` is every shock (odds, places, tiers, effects, headlines, the "why"). `engine.js` rolls them each month from the weather and the state of the economy, paces them, and applies response cards. `responses.js` is the Treasurer's and Reserve Bank's cards. `managers.js` is the stand-in manager for each business that is not connected yet. Pure, tested under node. |
 | `hub/observe/commentary.js` | The explainer: news items that say why the numbers moved. |
+| `hub/round.js`, `hub/budget.js`, `hub/glossary.js` | Small pure helpers: the one rounding every panel and the goal share; a Budget's size in dollars with its warning; one plain sentence for each piece of jargon. |
 | `hub/fx/` | What the map draws for events: fire fronts, flood water, cyclones, and arrows from Canberra and Martin Place. See its README. |
 | `dist/hub.js` | The built bundle that `index.html` loads. Committed so the game runs straight from a download. |
 
@@ -164,9 +168,12 @@ Its insurers stay inside Mountainside. The hub hears only the share of uninsured
   slows or expands with events and files the same monthly report a real game will.
 - **Observe mode** (welcome screen, the Observe button, or the menu) puts everything on autopilot, slows the
   clock so each story can be read, moves the camera to it, and shows what happened, why, and what it leads to.
+  A seat you held goes to the autopilot while you watch and comes back, with the clock stopped, when you leave.
+  Election night moves on by itself.
 - **The Events button** opens the console: random events on or off, how rough the world is, and any event set
   off by hand at any size.
-- Opening the page with `?quiet` starts with random events off.
+- Opening the page with `?quiet` starts with random events off. `?new&seed=7` starts a new game in world 7: the
+  same seed gives the same world to everyone who opens it, whichever seat they choose.
 
 ## The cattle station
 
