@@ -1,4 +1,5 @@
 // Small DOM and number helpers for the hub's panels.
+import { shown } from "../round.js";
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
   if (attrs) for (const [k, v] of Object.entries(attrs)) {
@@ -22,9 +23,15 @@ export function put(el, ...kids) {
 export const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
 
 const MINUS = "−";
-export const num = (x, d = 1) => (x < 0 ? MINUS : "") + Math.abs(x).toFixed(d);
+// Every number goes through shown() (hub/round.js), the rounding the goal is judged by, so no two panels can disagree
+// and a value that rounds to zero carries no sign.
+export const num = (x, d = 1) => { const v = shown(x, d); return (v < 0 ? MINUS : "") + Math.abs(v).toFixed(d); };
 export const pct = (x, d = 1) => num(x, d) + "%";
-export const signed = (x, d = 1, unit = "") => (x > 0 ? "+" : x < 0 ? MINUS : "") + Math.abs(x).toFixed(d) + unit;
+export const signed = (x, d = 1, unit = "") => { const v = shown(x, d); return (v > 0 ? "+" : v < 0 ? MINUS : "") + Math.abs(v).toFixed(d) + unit; };
+/** A news source as a label: the shared economy files some as "world" or "economy" in lower case. */
+export const srcLabel = (s) => (s ? String(s)[0].toUpperCase() + String(s).slice(1) : "");
+/** A business's output against a normal month, in words: "Normal", "12% above normal", "Shut (nothing produced)". */
+export const outputWords = (a) => { const p = Math.round(a * 100); return p <= -100 ? "Shut (nothing produced)" : p === 0 ? "Normal" : `${Math.abs(p)}% ${p > 0 ? "above" : "below"} normal`; };
 export const cents = (aud) => "US" + (aud * 100).toFixed(1) + "¢";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];

@@ -14,7 +14,8 @@
 //   the sandbox     = no finish line: keep a run of good months going, and beat your longest run.
 export const GOAL = { band: [2, 3], maxUnemployment: 5, maxDebt: 45, need: 12, landslide: 20, start: "2027-01", election: "2030-05", run: 12 };
 
-const r1 = (x) => Math.round(x * 10) / 10;
+import { shown } from "./round.js";
+const r1 = (x) => shown(x, 1);   // the same rounding as the top bar (hub/round.js)
 const ym = (d) => +d.slice(0, 4) * 12 + (+d.slice(5, 7) - 1);
 /** Whole months from date a to date b ("2027-01" style); negative when b is earlier. */
 export const monthsBetween = (a, b) => ym(b) - ym(a);
@@ -65,13 +66,29 @@ export function goalState(history, opts = {}) {
       note: nowGood ? "This month is a good month." : off ? `Not a good month: ${off}.` : "" };
   }
   const total = monthsBetween(start, GOAL.election), monthsLeft = Math.max(0, monthsBetween(now.date, GOAL.election)), over = now.date >= GOAL.election;
-  const need = GOAL.need, value = Math.min(1, good / need);
+  const need = GOAL.need; let value = Math.min(1, good / need);
   let status, label, result = null, note;
   if (over) {
     result = good >= GOAL.landslide ? "landslide" : good >= need ? "returned" : "out";
     status = result === "out" ? "lost" : "won";
     label = result === "landslide" ? `Returned in a landslide · ${good} good months` : result === "returned" ? `Government returned · ${good} good months` : `Voted out · ${good} of ${need} good months`;
-    note = "The election has been held. You can keep governing for as long as you like.";
+    note = "The election has been held. A new term starts next month, and the count of good months starts again with it.";
+    // After election night the banner must not stay frozen on the result for years. From the first month of the new
+    // term it counts good months since the election (out.after), against the same number as the first term.
+    const since = rows.filter((r) => r.date > GOAL.election);
+    if (since.length) {
+      let g2 = 0, run = 0;
+      for (const r of since) { if (monthCheck(r).good) { g2++; run++; } else run = 0; }
+      out.after = { months: since.length, good: g2, streak: run };
+      value = Math.min(1, g2 / need);
+      status = g2 >= need ? "won" : nowGood ? "ok" : "warn";
+      const verdict = result === "landslide" ? "returned in a landslide" : result === "returned" ? "returned" : "voted out";
+      label = `New term · ${plural(g2, "good month")} of ${since.length} since the election`;
+      // the banner's heading and explanation for the new term (the screen prefers these to title and why below)
+      out.term = { title: "A new term: keep the good months coming",
+        why: `A good month has inflation inside the Reserve Bank's ${GOAL.band[0]} to ${GOAL.band[1]}% band, unemployment at ${GOAL.maxUnemployment}% or lower and government debt at or under ${GOAL.maxDebt}% of GDP. The first term's result stands. There is no second election in this game: the count below is how the new term is going.` };
+      note = `The May 2030 election is over (${verdict}, with ${plural(good, "good month")}). What is counted now: good months in the new term. ${need} would match the first term's target. ` + (nowGood ? "This month is a good month." : off ? `Not a good month: ${off}.` : "");
+    }
   } else if (good >= need) {
     status = "won"; label = `${good} good months · on course to be returned`;
     note = `The target is met. ${good >= GOAL.landslide ? "A landslide is on the cards." : `${GOAL.landslide} good months would make it a landslide.`} The election is ${monthsLeft === 0 ? "this month" : "in " + plural(monthsLeft, "month")}.`;
@@ -95,9 +112,9 @@ export function seatGoals(history, snap, opts = {}) {
   const c = monthCheck({ cpi: snap.national.cpi, unemployment: snap.national.unemployment, debtGDP: snap.budget.debtGDP });
   const of = (k) => (n ? `${count(k)} of ${plural(n, "month")}` : "no months played yet");
   return {
-    rba: { who: "Reserve Bank", seat: "Governor", goal: "Hold inflation inside the 2 to 3% band", ok: c.inflation,
+    rba: { who: "Reserve Bank", seat: "Governor", goal: "Hold inflation inside the 2 to 3% band, and keep as many people in work as that allows (the Bank's charter is stable prices and full employment)", ok: c.inflation,
       now: `Inflation ${c.cpi.toFixed(1)}%, ${c.inflation ? "in the band" : c.cpi > 3 ? "above the band" : "below the band"}`, record: `In the band ${of("inflation")}`, value: n ? count("inflation") / n : 0 },
-    treasurer: { who: "Treasury", seat: "Treasurer", goal: "Keep unemployment at 5% or lower, with debt under 45% of GDP", ok: c.jobs && c.debt,
+    treasurer: { who: "Treasury", seat: "Treasurer", goal: `Use the Budget to back jobs (unemployment at ${GOAL.maxUnemployment}% or lower) and keep debt at ${GOAL.maxDebt}% of GDP or less`, ok: c.jobs && c.debt,
       now: `Unemployment ${c.unemployment.toFixed(1)}%, debt ${c.debtGDP}% of GDP`, record: `Both on target ${n ? `${rows.filter((r) => { const k = monthCheck(r); return k.jobs && k.debt; }).length} of ${plural(n, "month")}` : "no months played yet"}`,
       value: n ? rows.filter((r) => { const k = monthCheck(r); return k.jobs && k.debt; }).length / n : 0 },
   };
