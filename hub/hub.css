@@ -564,3 +564,5 @@ body:has(.adv-panel:not([hidden])) #explain { --ex-l: 726px; }
 .rate { gap: 4px; } .hub .rate button { min-width: 50px; padding: 8px 4px; } .rate .big { flex: 1; text-align: center; white-space: nowrap; }
 /* Overview: a business's name and its figures wrap instead of being cut off */
 .ov-b .nm, .ov-b .fig { white-space: normal; overflow: visible; }
+/* the help box is read on top of the story card and the advisers' dock, never under them (Escape or ? closes it) */
+#help { z-index: 19; }
