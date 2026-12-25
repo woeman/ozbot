@@ -9,6 +9,7 @@ import { ShockEngine, DIFFICULTY, PROGRAMS } from "./shocks/engine.js";
 import { Managers } from "./shocks/managers.js";
 import { commentary } from "./observe/commentary.js";
 import { goalState, GOAL } from "./goal.js";
+import { openSave } from "./save/pack.js";
 import { TICKERS, newMarket, stepMarket, valuesOf, tickPath, jumpDayFor, pathSeed } from "./markets.js";
 
 export const SAVE_VERSION = 1;
@@ -360,7 +361,8 @@ export class HubGame {
 
   // ------------------------------------------------------------------ saves
   serialize() { return { v: SAVE_VERSION, seed: this.seed, savedAt: this.snap.date, budgetDone: this.budgetDone, market: this.market, eco: this.eco.serialize(), farm: this.farm.serialize(), mountain: this.mountain.serialize(), station: this.station.serialize(), shocks: this.shocks.serialize(), managers: this.managers.serialize(), notes: this.notes, goal: { ...this.goalInfo } }; }
-  static load(save, opts = {}) { return new HubGame({ ...opts, save }); }
+  /** `save` is what serialize() returned, or the packed form of it (hub/save/pack.js). */
+  static load(save, opts = {}) { return new HubGame({ ...opts, save: openSave(save) }); }
 
   _refresh() { this.snap = this.eco.snapshot(); }
 }
