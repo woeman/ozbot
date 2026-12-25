@@ -40,6 +40,26 @@ const STATE_NAME = { NSW: "New South Wales", VIC: "Victoria", QLD: "Queensland",
 const lower = (t) => (/^(China|Cyclone)/.test(t) ? t : t[0].toLowerCase() + t.slice(1));
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 
+/** A place that is two places ("Karratha and Dampier") takes a plural verb. */
+const PLURAL = { is: "are", was: "were", has: "have", battens: "batten" };
+export function agree(text, rec) {
+  const place = rec && rec.place;
+  if (!place || !/ and /.test(place)) return text;
+  const at = text.toLowerCase().indexOf(place.toLowerCase());
+  if (at < 0) return text;
+  const rest = text.slice(at + place.length);
+  return text.slice(0, at + place.length) + rest.replace(/^ (is|was|has|battens)\b/, (m0, v) => " " + PLURAL[v]);
+}
+/**
+ * Where a "world" event's news comes from. The engine's list mixes events abroad with ones at home (a ministerial
+ * scandal, a skills shortage, a share-market fall), and a home event filed under "World" reads as wrong.
+ */
+const ABROAD = new Set(["global_recession", "us_slowdown", "china_stimulus", "china_property_slump", "commodity_supercycle", "trade_war", "asia_boom", "india_trade_deal", "eurozone_crisis", "emerging_crisis",
+  "world_rates_up", "world_inflation", "oil_shock", "energy_crisis", "shipping_disruption", "supply_chain_fragmentation", "lng_boom", "lithium_boom", "gold_rally", "iron_ore_supply", "ai_revolution"]);
+export function worldSource(ev) {
+  return ABROAD.has(ev.id) ? "World" : ev.id === "political_scandal" ? "Canberra" : ev.id === "share_crash" ? "Markets" : "Economy";
+}
+
 export class ShockEngine {
   /** opts: { difficulty: gentle | standard | brutal, on: false to start with random events off } */
   constructor(seed, save = null, opts = {}) {
@@ -205,7 +225,7 @@ export class ShockEngine {
 
   _start(eco, def, pl, tier, m, { quiet = false } = {}) {
     const s = this.s, T = def.tier[tier], rec = this._rec(def, pl, tier, m, T);
-    const headline = fill(pick(def.headlines[tier] || def.headlines.major || [def.title], this.seed, "hl:" + rec.key, m), rec);
+    const headline = agree(fill(pick(def.headlines[tier] || def.headlines.major || [def.title], this.seed, "hl:" + rec.key, m), rec), rec);
     const why = whyOf(def, pl), meta = { key: rec.key, icon: def.icon, tone: def.tone, tier, chain: chainOf(def, pl), lon: rec.lon, lat: rec.lat, shock: def.id };
     const region = rec.sites.length === 1 ? rec.sites[0] : pl.state || "national";
     if (T.engine || T.custom) {
@@ -237,7 +257,7 @@ export class ShockEngine {
     if (o.from) rec.flowFrom = o.from;
     eco.injectShock({ id: ev.id, mag, months, severity: rec.tier, supply: !!ev.effects.cost && !ev.effects.confC });
     const chain = chainFor(ev);
-    Object.assign(eco.ms.news[eco.ms.news.length - 1], { key: rec.key, icon: rec.icon, tone: o.tone, tier: rec.tier, chain, lon: rec.lon, lat: rec.lat, shock: ev.id, source: "World" });   // (reach)
+    Object.assign(eco.ms.news[eco.ms.news.length - 1], { key: rec.key, icon: rec.icon, tone: o.tone, tier: rec.tier, chain, lon: rec.lon, lat: rec.lat, shock: ev.id, source: worldSource(ev) });   // (reach)
     if (!eco.ms.news[eco.ms.news.length - 1].why) eco.ms.news[eco.ms.news.length - 1].why = whyFor(ev);
     for (const [k, v] of Object.entries(o.meter || {})) s.meters[k] = clamp(s.meters[k] + v, 0, 1);
     s.counts["other:" + o.tone] = (s.counts["other:" + o.tone] || 0) + 1;
@@ -246,6 +266,11 @@ export class ShockEngine {
   }
 
   // ------------------------------------------------------------------ drought ladder
+  /** The drought district a business sits in, if the Bureau has it on watch or in drought: { place, stage } or null. */
+  droughtAt(siteId) {
+    for (const pl of DROUGHT.places) { const d = this.s.drought[pl.id]; if (d && d.stage > 0 && (pl.sites || []).includes(siteId)) return { place: pl.name, stage: DROUGHT.stages[d.stage] }; }
+    return null;
+  }
   _droughts(eco, ctx, started) {
     const s = this.s, w = eco.ms.weather;
     for (const pl of DROUGHT.places) {
@@ -265,7 +290,8 @@ export class ShockEngine {
         if (was >= 2) started.push(this._start(eco, SHOCK_BY_ID.droughtBreaks, pl, "major", ctx.m, { quiet: true }));
       } else if (d.stage >= 2) {
         const rec = s.active.find((r) => r.key === d.key);
-        if (rec) rec.months = Math.max(rec.months, ctx.m - rec.startM + 2);   // still dry: the drought goes on
+        // still dry: the drought goes on. Past its first term nobody knows when it ends, so the screen says "ongoing", not a countdown.
+        if (rec && ctx.m - rec.startM + 2 > rec.months) { rec.months = ctx.m - rec.startM + 2; rec.openEnded = true; }
       }
       void w;
     }
@@ -275,7 +301,7 @@ export class ShockEngine {
     let rec = existingKey && s.active.find((r) => r.key === existingKey);
     if (rec) { rec.tier = "severe"; rec.title = "Severe drought"; rec.radiusKm = (pl.r || 300) * T.radiusScale; rec.deepenedM = m; }
     else { rec = this._rec(DROUGHT, pl, tier, m, { months: T.months, radiusKm: (pl.r || 300) * T.radiusScale }); s.active.push(rec); }
-    const headline = fill(pick(DROUGHT.headlines[tier], this.seed, "hl:" + rec.key + tier, m), rec);
+    const headline = agree(fill(pick(DROUGHT.headlines[tier], this.seed, "hl:" + rec.key + tier, m), rec), rec);
     eco.injectShock({ id: "drought", mag: +(T.engine.mag * guard).toFixed(2), months: T.months, title: rec.title, region: rec.sites.length === 1 ? rec.sites[0] : pl.state, severity: tier, supply: true, headline, why: DROUGHT.why });
     Object.assign(eco.ms.news[eco.ms.news.length - 1], { key: rec.key, icon: DROUGHT.icon, tone: "bad", tier, chain: DROUGHT.chain, lon: rec.lon, lat: rec.lat, shock: "drought", source: "Bureau of Meteorology" });   // (reach)
     this._engineEvent(eco, "oz_drought_loss", { title: "Drought", shape: "hump", effects: { supplyLoss: tier === "severe" ? 0.004 : 0.0025 } }, guard, T.months);
@@ -307,6 +333,7 @@ export class ShockEngine {
         if (b.tier && TIER_SCALE[r.tier] < TIER_SCALE[b.tier]) return;
         if ("ore" in b && !!r.ore !== b.ore) return;
         if (b.coal && !r.coal) return;
+        if (b.places && !b.places.includes(r.placeId)) return;
         r.beats.push(i);
         if (said.has(b.headline)) return;                                  // two droughts at once tell the story once
         said.add(b.headline);
@@ -400,12 +427,18 @@ export class ShockEngine {
     for (const [k, v] of Object.entries(c.meter || {})) s.meters[k] = clamp(s.meters[k] + v, k === "moralHazard" || k === "wageSqueeze" ? -1 : 0, 1);
     if (c.resilience) s.resilience[rec.placeId] = Math.min(0.6, (s.resilience[rec.placeId] || 0) + c.resilience);
     if (c.shorten) rec.months = Math.max(1, Math.round((m - rec.startM) + Math.max(0, rec.startM + rec.months - m) * (1 - c.shorten)));
-    if (c.cash) this._emergencyRate(eco, c.cash, m);
+    // a cut can run into the floor: the headline says what the rate actually did, never a cut that did not happen
+    const cashBefore = eco.ms.cash; let headline = fill(c.headline, rec);
+    if (c.cash) {
+      this._emergencyRate(eco, c.cash, m);
+      const moved = eco.ms.cash - cashBefore;
+      if (Math.abs(moved - c.cash) > 0.001) headline = Math.abs(moved) < 0.001 ? `Reserve Bank has no room left to cut: the cash rate is already at its floor of ${eco.ms.cash.toFixed(2)}%` : `Reserve Bank cuts the cash rate to its floor of ${eco.ms.cash.toFixed(2)}% at an emergency meeting`;
+    }
     const who = seat === "treasurer" ? (by === "auto" ? "The autopilot Treasurer's call. " : "Your call as Treasurer. ") : by === "auto" ? "The autopilot Board's call. " : "Your call as Governor. ";
     const cost = costBn > 0.05 ? ` Cost: about $${costBn < 10 ? costBn.toFixed(1) : Math.round(costBn)}bn a year for ${c.budget.months} months.` : costBn < -0.05 ? ` It raises about $${Math.abs(costBn).toFixed(1)}bn.` : "";
     const quiet = cardId === "none" || cardId === "hold";
     this._news(eco, {
-      kind: seat === "treasurer" ? "treasury" : "rba", source: seat === "treasurer" ? "Canberra" : "Reserve Bank", headline: fill(c.headline, rec), why: who + c.tradeoff + cost,
+      kind: seat === "treasurer" ? "treasury" : "rba", source: seat === "treasurer" ? "Canberra" : "Reserve Bank", headline, why: who + c.tradeoff + cost,
       major: !quiet, key: rec.key, icon: seat === "treasurer" ? "🏛" : "🏦", response: cardId, after: rec.title, shock: rec.id,
       flow: quiet ? null : { from: seat === "treasurer" ? CANBERRA : MARTIN_PLACE, to: rec.state === "national" || seat === "rba" ? CAPITALS : [{ lon: rec.lon, lat: rec.lat }], kind: seat === "treasurer" ? "money" : "rate", label: c.label },
       lon: rec.lon, lat: rec.lat,
@@ -428,7 +461,7 @@ export class ShockEngine {
   consoleList() {
     const list = [...SHOCKS.filter((d) => !["droughtBreaks", "exportDeal"].includes(d.id)).map((d) => ({ id: d.id, title: d.title, cat: d.cat, tone: d.tone, icon: d.icon, tiers: Object.keys(d.tier), places: d.places.map((p) => ({ id: p.id, name: p.name })) })),
       { id: "drought", title: "Drought", cat: "seasonal", tone: "bad", icon: DROUGHT.icon, tiers: ["major", "severe"], places: DROUGHT.places.map((p) => ({ id: p.id, name: p.name })) }];
-    for (const ev of ENGINE_EVENTS) if (ENGINE_OTHERS[ev.id] && !MAPPED.has(ev.id)) list.push({ id: ev.id, title: ev.title, cat: "world", tone: ENGINE_OTHERS[ev.id].tone, icon: ENGINE_OTHERS[ev.id].tone === "good" ? "📈" : "📉", tiers: ["major"], places: [] });
+    for (const ev of ENGINE_EVENTS) if (ENGINE_OTHERS[ev.id] && !MAPPED.has(ev.id)) list.push({ id: ev.id, title: ev.title, cat: "world", tone: ENGINE_OTHERS[ev.id].tone, icon: ENGINE_OTHERS[ev.id].tone === "good" ? "📈" : ENGINE_OTHERS[ev.id].tone === "bad" ? "📉" : "🏠", tiers: ["major"], places: [] });
     return list;
   }
   /** Fire a shock by hand, ignoring odds and pacing. It starts in the month about to be played. */

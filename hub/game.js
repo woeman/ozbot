@@ -19,10 +19,14 @@ export { SITES, RBA_STANCES, TREASURER_STYLES, MONTH_NAMES, DIFFICULTY, PROGRAMS
  * with `unit`. Spending and payments are changes from today's settings, as a share of GDP.
  */
 export const LEVERS = [
-  { key: "purchasesAdj", label: "Government spending", hint: "Roads, hospitals, defence, services", unit: "% of GDP", scale: 100, min: -0.03, max: 0.04, step: 0.001, base: 0, signed: true },
-  { key: "transfersAdj", label: "Payments to households", hint: "Pensions, benefits, cost-of-living payments", unit: "% of GDP", scale: 100, min: -0.02, max: 0.03, step: 0.001, base: 0, signed: true },
-  { key: "companyTax", label: "Company tax rate", hint: "Tax on business profits", unit: "%", scale: 100, min: 0.2, max: 0.4, step: 0.005, base: 0.3 },
-  { key: "gst", label: "GST", hint: "Tax on most goods and services", unit: "%", scale: 100, min: 0.05, max: 0.15, step: 0.005, base: 0.1 },
+  { key: "purchasesAdj", label: "Government spending", hint: "Roads, hospitals, defence, services", unit: "% of GDP", scale: 100, min: -0.03, max: 0.04, step: 0.001, base: 0, signed: true,
+    effect: "More: more jobs and faster growth, more pressure on prices, a bigger deficit. Less: the reverse." },
+  { key: "transfersAdj", label: "Payments to households", hint: "Pensions, benefits, cost-of-living payments", unit: "% of GDP", scale: 100, min: -0.02, max: 0.03, step: 0.001, base: 0, signed: true,
+    effect: "More: households spend more, so more jobs and more pressure on prices, and a bigger deficit. Less: the reverse." },
+  { key: "companyTax", label: "Company tax rate", hint: "Tax on business profits", unit: "%", scale: 100, min: 0.2, max: 0.4, step: 0.005, base: 0.3,
+    effect: "Lower: firms keep more, invest and hire more, and the deficit grows. Higher: the reverse." },
+  { key: "gst", label: "GST", hint: "Tax on most goods and services. The money goes to the states.", unit: "%", scale: 100, min: 0.05, max: 0.15, step: 0.005, base: 0.1,
+    effect: "Lower: prices drop once and households spend more. Higher: prices jump once and spending slows." },
 ];
 const LEVER = Object.fromEntries(LEVERS.map((l) => [l.key, l]));
 
@@ -156,6 +160,13 @@ export class HubGame {
       return { ...l, current, pending: typeof pending[l.key] === "number" ? pending[l.key] : null };
     });
   }
+  /** Nominal GDP in $ billion a year, for turning a share of GDP into dollars. */
+  gdp() { return this.eco.ms.shown.nominalGDP || 2900; }
+  /** Temporary disaster and emergency measures still running inside the spending and payments settings, as shares of GDP. */
+  packages() {
+    const list = (this.shocks.s && this.shocks.s.packages) || [];
+    return { purchasesAdj: list.reduce((a, p) => a + (p.pa || 0), 0), transfersAdj: list.reduce((a, p) => a + (p.ta || 0), 0), count: list.length };
+  }
   /**
    * The Treasurer acts. changes: { leverKey: newValue } in engine units. when: "now" or "budget".
    * Returns the list of plain-English measures, which is also what goes to the news.
@@ -192,8 +203,12 @@ export class HubGame {
     const gdp = this.eco.ms.shown.nominalGDP || 2900;
     return this.shocks.pendingFor(seat).map((p) => {
       const scale = p.rec.tier === "severe" ? 1.5 : 1;
-      const cards = p.cards.map((c) => ({ ...c, months: c.budget?.months ?? 0, costBn: c.budget ? ((c.budget.pa || 0) + (c.budget.ta || 0)) * scale * gdp : 0 }));
-      return { ...p, cards, advice: this.shocks.aiChoice(this.eco, p, p.rec) };
+      // an emergency cut the floor would swallow is not offered (at 0.10% there is nothing left to cut)
+      const cash = this.eco.ms.cash, floor = this.eco.sim.p.elb ?? 0.1, room = (c) => !(c.cash < 0) || cash + c.cash >= floor - 0.001;
+      const cards = p.cards.filter(room).map((c) => ({ ...c, months: c.budget?.months ?? 0, costBn: c.budget ? ((c.budget.pa || 0) + (c.budget.ta || 0)) * scale * gdp : 0 }));
+      const advised = this.shocks.aiChoice(this.eco, p, p.rec);
+      const note = cards.length < p.cards.length ? `The cash rate is ${cash.toFixed(2)}% and cannot go below ${floor.toFixed(2)}%, so ${cards.some((c) => c.cash < 0) ? "the larger emergency cuts are" : "an emergency cut is"} not on offer.` : null;
+      return { ...p, cards, note, advice: cards.some((c) => c.id === advised) ? advised : (cards.find((c) => c.id === "hold") || cards[0]).id };
     });
   }
   /** Play a response card. */
@@ -203,7 +218,7 @@ export class HubGame {
   events() {
     const m = this.snap.month;
     return this.shocks.active.map((r) => ({ key: r.key, id: r.id, title: r.title, icon: r.icon, tone: r.tone, tier: r.tier, place: r.place, state: r.state, lon: r.lon, lat: r.lat,
-      stage: this.shocks.stageOf(r, m), monthsLeft: Math.max(0, r.startM + r.months - m), startM: r.startM, resp: r.resp, sites: r.sites })).reverse();
+      stage: this.shocks.stageOf(r, m), monthsLeft: Math.max(0, r.startM + r.months - m), ongoing: !!r.openEnded, startM: r.startM, resp: r.resp, sites: r.sites })).reverse();
   }
   /** What the map should draw this month (hub/fx/). */
   visuals() { return this.shocks.visuals(this.snap.month); }
@@ -220,6 +235,7 @@ export class HubGame {
     if (this.mountain.mode === "player" && !this.mountain.played) return { blocked: { seat: "mountain", date: this.snap.date } };
     if (this.station.mode === "player" && !this.station.played) return { blocked: { seat: "station", date: this.snap.date } };
     const from = this.snap.month;
+    const pendingBefore = this.snap.budget.pendingBudget ? Object.fromEntries(this.fiscal().map((l) => [l.key, l.current])) : null;
     this._farmMonth(); // the farm plays the month on the board and reports before the economy moves on
     this._mountainMonth(); // and so does the developer at Jindabyne
     this._stationMonth(); // and the station on the Barkly
@@ -231,6 +247,8 @@ export class HubGame {
     this.station.ensure(this._stationEconomy());
     this.market = stepMarket(this.market, this.snap, this.seed);
     this.lastNews = this.eco.newsSince(from + 1);
+    // Budget measures held for 1 July have just started: keep what changed, for the explainer and the advisers
+    if (pendingBefore && !this.snap.budget.pendingBudget) this.notes._budgetStart = { m: this.snap.month, from: pendingBefore };
     for (const n of commentary(this)) this.eco._news(n, this.snap.month); // the explainer's lines join the same log
     this.lastNews = this.eco.newsSince(from + 1);
     return { snap: this.snap, news: this.lastNews };
@@ -254,6 +272,10 @@ export class HubGame {
   _farmMonth() {
     const E = this._farmEconomy(), f = this.farm;
     const out = f.mode === "player" ? f.playedMonth(E) : f.autoMonth(E);
+    // The farm keeps its own district declaration on its own rainfall. When it lifts while the Bureau still has the
+    // wider region on watch or in drought, the farm's headline says so, so the two stories do not contradict each other.
+    const dry = out && /^The drought breaks at /.test(out.headline || "") && this.shocks.droughtAt(FARM_SITE);
+    if (dry) out.headline = `Rain on its own paddocks lifts the drought declaration at ${SITES[FARM_SITE].title}, though ${dry.place} around it ${dry.stage === "watch" ? "are still on drought watch" : "are still in drought"}`;
     if (out) this.eco.submitReport(FARM_SITE, out);
   }
   /** What the farm panel shows: its position now, last month's report, and whether it can be played. */
@@ -270,8 +292,9 @@ export class HubGame {
     const f = this.farm, E = this._farmEconomy(), g = this.gate();
     if (f.failed) return { ok: false, reason: "The farm is in the receivers' hands. New owners take over next March." };
     if (f.waiting(E)) return { ok: false, reason: `The farm's first month is March. The clock on the map is still at ${this.dateLabel}, so run it forward first.` };
-    if (g && g.shock) return { ok: false, reason: `${g.title} needs a decision from you as ${g.seat === "rba" ? "Governor" : "Treasurer"}. Go back to the map and choose your response first.` };
-    if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
+    // A month that waits on a map decision still tells the farm the economy on the board, so its gauges match the bar.
+    if (g && g.shock) return { ok: false, economy: E, reason: `${g.title} needs a decision from you as ${g.seat === "rba" ? "Governor" : "Treasurer"}. Go back to the map and choose your response first.` };
+    if (g) return { ok: false, economy: E, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
     return { ok: true, economy: E };
   }
   /** The farm page changed something mid-month (an order, a sale). Keep the latest copy. */
