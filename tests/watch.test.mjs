@@ -32,3 +32,21 @@ test("camera paths pass through their poses and flights land where they were sen
   assert.ok(Math.hypot(end.x - to.x, end.z - to.z) < 1e-6);
   assert.ok(f.at(3).ld > Math.log(900), "a long hop goes up and over");
 });
+
+test("every style plays through on the real director, chapter by chapter", async () => {
+  const { Director } = await import("../hub/watch/director.js");
+  for (const id of ["roadtrip", "disasters", "decade", "seasons"]) {
+    const style = (await import(`../hub/watch/${id}.js`)).default, d = Object.create(Director.prototype), poses = [];
+    const S = { lighting: {}, transport: {}, weather: {}, camera: {} };
+    Object.assign(d, { S, dark: 0, snapped: false, hold: 0, month: 1, cap: { style: {} }, labels: { classList: { toggle() {} } }, lens: { id: "off", set(x) { this.id = x; }, update() {} },
+      oz: { S, recolour() {}, snapSeason() {} }, fx: { sync() {}, flow() {}, pulse() {}, clear() {} }, weather: { preview() {} }, rig: { place(p) { poses.push({ ...p }); } } });
+    assert.ok(style.chapters.length >= 5, id);
+    for (const c of style.chapters) {
+      c.start(d); c.update(d, 0, 0);
+      for (let t = 0; t <= c.seconds; t += 0.1) c.update(d, 0.1, t);
+      assert.ok(c.title && c.seconds > 30 && c.seconds < 130, `${id}: ${c.title}`);
+    }
+    for (const p of poses) { assert.ok(Object.values(p).every(Number.isFinite), id); const km = Math.exp(p.ld); assert.ok(km > 30 && km < 7500, `${id}: ${km} km`); }
+    assert.ok(S.lighting.exposure > 0.9 && Number.isFinite(S.lighting.timeOfDay), id);
+  }
+});

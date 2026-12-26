@@ -79,10 +79,11 @@ export class Director {
       else this.enter(this.i + 1);
     }
   }
-  /** The end: hold the last picture and let the graphics card rest (one frame is drawn again if the window changes size). */
+  /** The end: the camera holds the last picture with the map still alive under it. After a minute the graphics card rests. */
   rest() {
-    requestAnimationFrame(() => { this.oz.paused = true; });
-    window.addEventListener("resize", () => { this.oz.paused = false; requestAnimationFrame(() => requestAnimationFrame(() => { this.oz.paused = true; })); });
+    const sleep = () => { this.oz.paused = true; };
+    setTimeout(sleep, 60000);
+    window.addEventListener("resize", () => { this.oz.paused = false; setTimeout(sleep, 1000); });
   }
 
   // ---------------------------------------------------------------- picture
