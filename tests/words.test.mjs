@@ -22,9 +22,9 @@ test("jargon gets one plain sentence where it appears, and plain text gets none"
 
 test("the Growth lens says what period it measures, and house prices read as money", () => {
   const g = LENSES.find((l) => l.id === "gsp");
-  assert.equal(g.show(0.5, { month: 6 }), "+0.5% since Jan 2027");
+  assert.equal(g.show(0.5, { month: 6 }), "+0.5% since the start");
   assert.equal(g.show(2.1, { month: 14 }), "+2.1% over the year");
-  assert.equal(g.legend({ month: 3 }), "State growth since January 2027");
+  assert.equal(g.legend({ month: 3 }), "State growth since the game began");
   assert.equal(g.legend({ month: 12 }), "State growth over the year");
   assert.equal(price(1269), "$1.27M"); assert.equal(price(845), "$845k"); assert.equal(price(999.6), "$1.00M");
   for (const l of LENSES) if (l.id !== "off") assert.ok(l.legend, `${l.label} has a key`);

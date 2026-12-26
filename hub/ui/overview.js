@@ -25,13 +25,25 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
   function goalCard(g) {
     const s = g.goal();
     return h("section", { class: "ov-card ov-goal" },
-      h("h3", { text: s.mode === "campaign" ? "The campaign" : "The sandbox" }),
+      h("h3", { text: s.mode === "campaign" ? "The campaign" : s.mode === "scenario" ? "The scenario" : "The sandbox" }),
       h("div", { class: "gt", text: s.term ? s.term.title : s.title }),
       meter(s.value, s.status),
-      h("div", { class: "gl" }, h("span", { text: s.label }), s.mode === "campaign" && !s.over ? h("span", { text: `${s.total - s.monthsLeft} of ${s.total} months played` }) : s.best ? h("span", { text: `Longest run ${s.best}` }) : null),
+      h("div", { class: "gl" }, h("span", { text: s.label }), (s.mode === "campaign" || s.mode === "scenario") && !s.over ? h("span", { text: `${s.total - s.monthsLeft} of ${s.total} months played` }) : s.best ? h("span", { text: `Longest run ${s.best}` }) : null),
       h("p", { class: "gn", text: s.note }),
       h("div", { class: "ov-targets" }, s.targets.map((t) => h("div", { class: "ov-target" },
         h("div", { class: "k" }, lamp(t.ok ? "ok" : "warn"), t.label), h("div", { class: "v", text: t.value.replace(" of GDP", "") }), h("div", { class: "t", text: `${cap(t.word)}. Target ${t.target}.` })))));
+  }
+  /** The polls in one card: the vote, the seats, the next election and the unhappiest voters (hub/politics.js). */
+  function politicsCard(g) {
+    if (!g.poll) return null;
+    const v = g.poll(), low = [...v.groups].sort((a, b) => a.mood - b.mood)[0], high = [...v.groups].sort((a, b) => b.mood - a.mood)[0];
+    const words = { landslide: "a landslide", majority: "a majority", minority: "a hung parliament", out: "defeat" }[v.verdict];
+    return h("section", { class: "ov-card ov-politics" },
+      h("div", { class: "pv" }, h("h3", { text: "Politics" }), h("div", { class: "gt", text: `${v.gov.short} ${v.tpp.toFixed(1)} · ${v.opp.short} ${v.oppTpp.toFixed(1)}` })),
+      h("div", { class: "pm" }, meter(Math.max(0, Math.min(1, (v.tpp - 44) / 12)), v.verdict === "out" ? "bad" : v.verdict === "minority" ? "warn" : "ok"),
+        h("div", { class: "gl" }, h("span", { text: `About ${v.seats.gov} of 150 seats today: ${words}` }), v.next ? h("span", { text: v.monthsToElection === 0 ? "Election this month" : `Election in ${v.monthsToElection} ${v.monthsToElection === 1 ? "month" : "months"}` }) : null)),
+      h("p", { class: "gn", text: [low.gripe && low.mood < 50 ? `Unhappiest: ${low.label.toLowerCase()} (${low.gripe}).` : "", high.cheer && high.mood > 52 ? `Happiest: ${high.label.toLowerCase()} (${high.cheer}).` : ""].filter(Boolean).join(" ") || "No group of voters feels strongly either way." }),
+      h("button", { id: "ovPolitics", onclick: () => close(() => go.politics && go.politics()) }, "Voters and elections"));
   }
   function seatsCard(g) {
     const s = g.snap, sg = seatGoals(g.history, s, g.goalInfo), gate = g.gate();
@@ -177,11 +189,11 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     const g = game(); if (!g) return;
     const s = g.snap, gs = g.goal(), sea = OzUI.season(+s.date.slice(5));
     const keep = root.querySelector(".ov-body"), scroll = keep ? keep.scrollTop : 0;
-    const body = h("div", { class: "ov-body" }, h("div", { class: "ov-grid" }, goalCard(g), seatsCard(g), weatherCard(g), scoreCard(g), bizCard(g), worldCard(g)));
+    const body = h("div", { class: "ov-body" }, h("div", { class: "ov-grid" }, goalCard(g), seatsCard(g), weatherCard(g), scoreCard(g), politicsCard(g), bizCard(g), worldCard(g)));
     put(clear(root),
       h("header", { class: "ov-head" },
         h("div", null, h("div", { class: "k", text: "State of the Nation" }), h("h1", { text: g.dateLabel }),
-          h("div", { class: "s", text: `${sea.name} · ${s.financialYear} financial year · ${gs.mode === "campaign" ? (gs.over ? "the election has been held" : `campaign, election in ${gs.monthsLeft} ${gs.monthsLeft === 1 ? "month" : "months"}`) : "sandbox"}${observing() ? " · observing" : ""}` })),
+          h("div", { class: "s", text: `${sea.name} · ${s.financialYear} financial year · ${gs.mode === "campaign" ? (gs.over ? "the election has been held" : `campaign, election in ${gs.monthsLeft} ${gs.monthsLeft === 1 ? "month" : "months"}`) : gs.mode === "scenario" ? (gs.over ? "scenario finished" : `scenario, ${gs.monthsLeft} ${gs.monthsLeft === 1 ? "month" : "months"} to go`) : "sandbox"}${observing() ? " · observing" : ""}` })),
         h("button", { class: "ov-close", id: "overviewClose", title: "Back to the map (O or Esc)", onclick: () => close() }, "Back to the map")),
       body);
     body.scrollTop = scroll;

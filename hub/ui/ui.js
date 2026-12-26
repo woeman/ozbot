@@ -18,7 +18,10 @@ import { createFx } from "../fx/index.js";
 import { runDemo } from "../fx/demo.js";
 import { OzUI } from "../theme/oz-ui.js";
 import { GOAL, scorecard } from "../goal.js";
-import { createGoalBar, mountRadio, showElection } from "./chrome.js";
+import { createGoalBar, mountRadio } from "./chrome.js";
+import { createPoliticsUi } from "./politics-ui.js";   // politics and endings
+import { createScenarioUi, scenarioSeats } from "./scenario-ui.js";
+import { SCENARIO_BY_ID } from "../scenarios/index.js";
 import { createOverview } from "./overview.js";
 import { createSaveStore } from "../save/store.js";
 import { sealSave } from "../save/pack.js";
@@ -63,9 +66,45 @@ export function startHub(oz) {
       play: (id) => { flyTo(id); (id === "kurrajong" ? farm : id === "station" ? station : mountain).open(); },
       event: (e) => { sx.lookAt(e.lon, e.lat, 1500); openSide({ type: "event", key: e.key }); },
       drawer: (seat) => openDrawer(seat), chart: (key) => openSide({ type: "chart", key }), news: () => openSide({ type: "news" }),
-      region: (r) => flyRegion(r),
+      region: (r) => flyRegion(r), politics: () => openSide({ type: "politics" }),
     },
   });
+  // Politics and endings (hub/ui/politics-ui.js): Budget night, election night and the report card share the #election overlay.
+  const pui = createPoliticsUi({ root: el.election, game: () => st.game, observing: () => !!st.observe, toast: (m) => toast(m),
+    on: {
+      close: () => { syncDuck(); autosave(); renderAll(); const go = st.resumeAfterCard; st.resumeAfterCard = false; if (go && !gate()) setPlaying(true); },
+      newGame: () => showWelcome(true),
+      // carry on after an ending: the same world, as a sandbox from today
+      playOn: () => { const g = st.game; g.politics.playOn(); g.goalInfo.mode = "sandbox"; g.goalInfo.start = g.snap.date; toast("Playing on as a sandbox. Elections are still held, but nothing ends the game.", 6000); },
+    } });
+  /** Show any card politics owes (Budget night, election night, an ending's report card). live: false just after a load. */
+  function politicsCheck(live) {
+    if (!st.game) return;
+    if (!live) { pui.close(); pui.check(false); syncDuck(); return; }
+    if (anyFrame() || pui.isOpen()) return;
+    const resume = st.playing;
+    if (!pui.check(true)) return;
+    st.playing = false; clearTimeout(st.timer); st.resumeAfterCard = resume;
+    if (overview.isOpen) overview.close();
+    syncDuck(); renderBottom();
+  }
+  // Scenarios (hub/ui/scenario-ui.js): the picker and briefing on the welcome card, and the ending in the #election overlay.
+  const scui = createScenarioUi({ root: el.election, game: () => st.game, toast: (m, ms) => toast(m, ms),
+    on: {
+      start: (id, o) => startScenario(id, o),
+      close: () => { syncDuck(); autosave(); renderAll(); },
+      welcome: () => { setup.mode = "scenario"; setup.scenario = null; showWelcome(true); },
+      report: () => { pui.report.show({ reason: "scenario" }); syncDuck(); },
+    } });
+  /** A scenario's ending is shown once, in the month it finishes. live: false just after a load. */
+  function scenarioCheck(live) {
+    if (!st.game || !st.game.scenario) return;
+    if (live && (anyFrame() || pui.isOpen())) return;
+    if (!scui.check(live)) return;
+    st.playing = false; clearTimeout(st.timer);
+    if (overview.isOpen) overview.close();
+    syncDuck(); renderBottom();
+  }
   // The radio ducks under anything that needs thought: a response card, election night, a rates or Budget decision.
   const radio = mountRadio(h("div", { id: "radioHost" }));
   function syncDuck() {
@@ -143,33 +182,23 @@ export function startHub(oz) {
     sx.afterMonth(r);
     strip.play(st.game, st.playing ? SPEEDS[st.speed].ms : 1400);
     if (snap().monthInQuarter === 2 || farm.isOpen || station.isOpen) autosave();
-    electionCheck(true);
-  }
-  /** The campaign's election: the result is shown once, on the night. A save already past it just notes that it was held. */
-  function electionCheck(live) {
-    const g = st.game, s = g.goal();
-    if (s.mode !== "campaign" || !s.over || g.goalInfo.seen) return;
-    g.goalInfo.seen = true;
-    if (!live || s.date !== GOAL.election || anyFrame()) return;
-    const resume = st.playing; st.playing = false; clearTimeout(st.timer);
-    if (overview.isOpen) overview.close();
-    showElection(el.election, g, s, { watching: !!st.observe, onClose: () => { syncDuck(); autosave(); renderAll(); if (resume && !gate()) setPlaying(true); }, onNew: () => showWelcome(true) });
-    syncDuck();
+    politicsCheck(true);
+    scenarioCheck(true);
   }
   const farm = createFarmScreen({
     game: () => st.game, toast,
     afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
-    changed: () => { fx.setPaused(farm.isOpen); if (farm.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
+    changed: () => { fx.setPaused(farm.isOpen); if (farm.isOpen) setPlaying(false); else { autosave(); renderAll(); politicsCheck(true); scenarioCheck(true); } },
   });
   const mountain = createMountainScreen({
     game: () => st.game, toast,
     afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
-    changed: () => { fx.setPaused(mountain.isOpen); if (mountain.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
+    changed: () => { fx.setPaused(mountain.isOpen); if (mountain.isOpen) setPlaying(false); else { autosave(); renderAll(); politicsCheck(true); scenarioCheck(true); } },
   });
   const station = createStationScreen({
     game: () => st.game, toast,
     afterMonth: (r) => { if (r.blocked) return; afterStep(r); renderAll(); },
-    changed: () => { fx.setPaused(station.isOpen); if (station.isOpen) setPlaying(false); else { autosave(); renderAll(); } },
+    changed: () => { fx.setPaused(station.isOpen); if (station.isOpen) setPlaying(false); else { autosave(); renderAll(); politicsCheck(true); scenarioCheck(true); } },
   });
   function onMonth() {
     const s = snap();
@@ -225,7 +254,7 @@ export function startHub(oz) {
       return h("button", { "data-k": I.key, class: "ind" + (I.minor ? " minor" : "") + (st.side?.type === "chart" && st.side.key === I.key ? " sel" : ""), title: I.title + ". Click for the chart.", onclick: () => openSide({ type: "chart", key: I.key }) },
         h("span", { class: "k" }, light ? h("i", { class: "lamp " + light, "aria-hidden": "true" }) : null, I.label),
         h("span", { class: "v" }, I.show(v), moved ? h("span", { class: "d", text: (d > 0 ? "▲" : "▼") + Math.abs(d).toFixed(dp) }) : null));
-    }));
+    }), pui.chip(st.side?.type === "politics", () => (st.side?.type === "politics" ? closeSide() : openSide({ type: "politics" }))));
     renderMenu();
   }
   function renderMenu() {
@@ -235,6 +264,9 @@ export function startHub(oz) {
     put(document.body, h("div", { id: "menu", class: "hub" },
       item("New game", () => showWelcome(true)),
       item("State of the Nation", () => overview.open()),
+      item("Politics and the polls", () => openSide({ type: "politics" })),
+      st.game.scenario ? item("Scenario result", () => { setPlaying(false); scui.show(); syncDuck(); }) : null,
+      item("Report card", () => { setPlaying(false); pui.report.show(); syncDuck(); }),
       item("Save to a file", saveFile),
       item("Load from a file", loadFile),
       item(st.observe ? "Leave Observe mode" : "Observe mode", () => { sx.setObserve(!st.observe); renderAll(); if (st.observe) setPlaying(true); }),
@@ -304,16 +336,18 @@ export function startHub(oz) {
     } else {
       const draft = st.draftRate ?? s.seats.pendingCash ?? cash, diff = draft - cash;
       const bump = (d) => h("button", { onclick: () => { st.draftRate = Math.max(0.1, Math.min(15, +(draft + d).toFixed(2))); renderDrawer(); } }, signed(d, 2));
-      const lodged = s.seats.pendingCash;
+      const lodged = s.seats.pendingCash, real = st.game.rbaHistory();
       out.push(
         g?.seat === "rba" && !g.shock ? h("div", { class: "ask", text: `The Board meets in ${meeting}. Set the cash rate, then confirm, and the clock can move on.` }) : null,
         h("h3", { text: `Your decision for the ${meeting} meeting` }),
         h("div", { class: "rate" }, bump(-0.25), bump(-0.05), h("div", { class: "big", id: "draftRate", text: pct(draft, 2) }), bump(0.05), bump(0.25)),
         h("p", { class: "small", text: Math.abs(diff) < 0.001 ? "No change from today's rate." : `${diff > 0 ? "A rise" : "A cut"} of ${Math.abs(diff).toFixed(2)} points from ${pct(cash, 2)}.` }),
         h("div", { class: "advice" }, h("div", { text: `Staff advice: ${pct(adv.rate, 2)}.` }), h("div", { class: "dim small", text: adv.why })),
+        real ? h("div", { class: "advice real" }, h("div", { text: `📜 In ${meeting} the Reserve Bank ${real.moved ? "moved" : "held"} the cash rate ${real.moved ? "to" : "at"} ${pct(real.rate, 2)}.` }), h("div", { class: "dim small", text: "That was right for the economy Australia had. Yours may have gone a different way." })) : null,
         h("div", { class: "row" },
           h("button", { class: "primary", id: "confirmRate", onclick: () => { const r = st.game.decideRate(draft); st.draftRate = null; toast(`Decision lodged for ${meeting}: ${pct(r, 2)}.`); renderAll(); } }, lodged !== null && Math.abs(lodged - draft) < 0.001 ? "Decision lodged" : "Confirm decision"),
           h("button", { onclick: () => { st.draftRate = adv.rate; renderDrawer(); } }, "Use staff advice"),
+          real ? h("button", { id: "useHistory", onclick: () => { st.draftRate = real.rate; renderDrawer(); } }, "Do what the Bank did") : null,
           h("button", { onclick: () => { st.draftRate = cash; renderDrawer(); } }, "Hold")),
         lodged !== null ? h("p", { class: "dim small", text: `Lodged: ${pct(lodged, 2)}. You can change it until the meeting.` }) : null);
     }
@@ -390,11 +424,11 @@ export function startHub(oz) {
         st.draftFiscal = {};
         st.budgetNote = { m: snap().month, when, budget: budgetTime, pk: lines.length ? pk : packageOf(levers, {}, {}, gdp), gdp };
         toast(lines.length ? (when === "budget" ? "Budget measures announced. They start on 1 July." : "Measures announced. They start this month.") : "No changes made.");
-        renderAll();
+        renderAll(); politicsCheck(true);
       };
       const nowBtn = h("button", { id: "fiscalNow", title: "For emergencies: the measures take effect this month instead of waiting for 1 July", onclick: () => apply("now") }, "Start now, without waiting");
       const budBtn = h("button", { id: "fiscalBudget", class: budgetTime ? "primary" : "", onclick: () => apply("budget") }, budgetTime ? "Deliver the Budget" : "Hold for 1 July");
-      const passBtn = budgetTime ? h("button", { id: "fiscalPass", onclick: () => { st.game.passBudget(); st.draftFiscal = {}; st.budgetNote = { m: snap().month, when: "budget", budget: true, pk: packageOf(levers, {}, {}, gdp), gdp }; toast("The Budget leaves settings as they are."); renderAll(); } }, "No changes") : null;
+      const passBtn = budgetTime ? h("button", { id: "fiscalPass", onclick: () => { st.game.passBudget(); st.draftFiscal = {}; st.budgetNote = { m: snap().month, when: "budget", budget: true, pk: packageOf(levers, {}, {}, gdp), gdp }; toast("The Budget leaves settings as they are."); renderAll(); politicsCheck(true); scenarioCheck(true); } }, "No changes") : null;
       const resetBtn = h("button", { onclick: () => { st.draftFiscal = {}; renderDrawer(); } }, "Reset");
       function syncButtons() { const c = changed(); nowBtn.disabled = !c; resetBtn.disabled = !Object.keys(st.draftFiscal).length; if (!budgetTime) budBtn.disabled = !c; }
       syncButtons(); setPreview();
@@ -442,6 +476,7 @@ export function startHub(oz) {
     clear(el.side);
     if (st.side.type === "site") put(el.side, sitePanel(st.side.id));
     else if (st.side.type === "event") put(el.side, sx.eventPanel(st.side.key, (t) => head(t, closeSide)));
+    else if (st.side.type === "politics") put(el.side, pui.panel((t) => head(t, closeSide)));
     else if (st.side.type === "news") put(el.side, head("News", closeSide), h("ul", { class: "log" }, st.game.news(0).slice(-60).reverse().map(newsItem)), st.game.news(0).length ? null : h("p", { class: "dim", text: "No news yet. Press Play." }));
     else {
       const I = IND[st.side.key], canvas = h("canvas", { class: "chart", role: "img", "aria-label": I.title });
@@ -525,16 +560,29 @@ export function startHub(oz) {
     const seg = (label, opts, cur, set) => h("div", { class: "row" }, h("span", { class: "small", text: label }), h("div", { class: "seg" }, opts.map(([k, t, tip]) => h("button", { class: k === cur ? "on" : "", title: tip || "", onclick: () => { set(k); showWelcome(canCancel); } }, t))));
     const choice = (t, s, seats, observe) => h("button", { onclick: () => start(seats, observe) }, h("span", { class: "t", text: t }), h("span", { class: "s", text: s }));
     const mode = (k, icon, t, s) => h("button", { class: setup.mode === k ? "on" : "", "aria-pressed": String(setup.mode === k), onclick: () => { setup.mode = k; showWelcome(canCancel); } }, h("span", { class: "mi", "aria-hidden": "true" }, icon), h("span", { class: "t", text: t }), h("span", { class: "s", text: s }));
+    const modes = () => [
+      mode("campaign", "🗳", "Campaign", "Your goal: win the May 2030 election, then two more. Voters, polls, a rival party and a report card at the end."),
+      mode("scenario", "📜", "Scenarios", "Six real crises and booms, from 2005 to 2025. Can you do as well as Australia did?"),
+      mode("sandbox", "🧭", "Sandbox", "No finish line. Experiment, set off events, and chase your longest run of good months.")];
     if (!welcomeCard) {
       welcomeCard = h("div", { class: "card", role: "dialog", "aria-label": "Start a game" });
       put(clear(el.welcome), h("div", { class: "title-art", "aria-hidden": "true" }), h("div", { class: "title-shade", "aria-hidden": "true" }),
         h("div", { class: "title-head" }, h("div", { class: "tk", text: "The Commonwealth of Australia" }), h("h1", { text: "OzBot" }), h("p", { class: "tag", text: "Steer the economy. Back the businesses. Weather the storms." })),
         welcomeCard);
     }
-    put(clear(welcomeCard),
-      h("div", { class: "modes", role: "group", "aria-label": "Kind of game" },
-        mode("campaign", "🗳", "Campaign", `Your goal: deliver ${GOAL.need} good months before the May 2030 election.`),
-        mode("sandbox", "🧭", "Sandbox", "No finish line. Experiment, set off events, and chase your longest run of good months.")),
+    const brief = setup.mode === "scenario" && setup.scenario;
+    el.welcome.classList.toggle("briefing", !!brief);
+    welcomeCard.classList.toggle("sc-brief", !!brief);
+    if (brief) {
+      put(clear(welcomeCard), scui.briefing(setup.scenario, { seed: setup.scenarioSeed ?? urlSeed(), back: () => { setup.scenario = null; showWelcome(canCancel); } }),
+        canCancel ? h("div", { class: "row", style: "justify-content:flex-end;margin-top:8px" }, h("button", { id: "welcomeBack", onclick: closeWelcome }, "Continue my game")) : null);
+    } else if (setup.mode === "scenario") {
+      put(clear(welcomeCard),
+        h("div", { class: "modes", role: "group", "aria-label": "Kind of game" }, modes()),
+        scui.tiles((id) => { setup.scenario = id; setup.scenarioSeed = undefined; showWelcome(canCancel); }),
+        canCancel ? h("div", { class: "wl-foot" }, h("span"), h("button", { class: "primary", id: "welcomeBack", onclick: closeWelcome }, "Continue my game")) : null);
+    } else put(clear(welcomeCard),
+      h("div", { class: "modes", role: "group", "aria-label": "Kind of game" }, modes()),
       h("p", { text: `Australia, January 2027. The cash rate (the interest rate the Reserve Bank sets) is 4.85%, inflation is close to 4% and unemployment is 4.8%. A good month has inflation at 2 to 3%, unemployment at ${GOAL.maxUnemployment}% or lower and government debt at ${GOAL.maxDebt}% of GDP or less. Choose your seat. You can swap seats at any time.` }),
       h("div", { class: "choices" },
         choice("Reserve Bank Governor", "Set the cash rate at eight meetings a year. An autopilot Treasurer runs the Budget.", { rba: "player", treasurer: "auto" }),
@@ -554,12 +602,17 @@ export function startHub(oz) {
   }
   /** ?seed=N in the address names the world, for the first game and for every game begun from the welcome card. */
   const urlSeed = () => { const n = +new URLSearchParams(location.search).get("seed"); return Number.isFinite(n) && n > 0 ? n : undefined; };
+  /** Begin a scenario (hub/scenarios/) in the seat it was written for, or with both seats on autopilot to watch. */
+  function startScenario(id, { seed, observe } = {}) {
+    newGame({ scenario: id, seed: seed || undefined, seats: observe ? { rba: "auto", treasurer: "auto" } : scenarioSeats(SCENARIO_BY_ID[id]).seats });
+    closeWelcome(); sx.setObserve(!!observe); renderAll(); goalBar.pulse(); if (observe) setPlaying(true);
+  }
   function newGame(opts) {
     const seed = opts.seed ?? (Date.now() % 1000000);
-    adopt(new HubGame({ seed, seats: opts.seats, difficulty: opts.difficulty, events: opts.events, mode: opts.mode }));
+    adopt(new HubGame(opts.scenario ? { seed, seats: opts.seats, scenario: opts.scenario } : { seed, seats: opts.seats, difficulty: opts.difficulty, events: opts.events, mode: opts.mode }));
     st.placeholder = false;
-    // "?new" has done its job. Left in the address, a reload or the Back button would ask for a new game again.
-    try { const u = new URL(location.href); if (u.searchParams.has("new")) { u.searchParams.delete("new"); history.replaceState(history.state, "", u); } } catch (e) { /* the address stays as it is */ }
+    // "?new" and "?scenario=" have done their job. Left in the address, a reload or the Back button would ask for a new game again.
+    try { const u = new URL(location.href); if (u.searchParams.has("new") || u.searchParams.has("scenario")) { for (const k of ["new", "scenario", "seat"]) u.searchParams.delete(k); if (opts.scenario) u.searchParams.delete("seed"); history.replaceState(history.state, "", u); } } catch (e) { /* the address stays as it is */ }
     autosave();
   }
   function adopt(game) {
@@ -570,7 +623,7 @@ export function startHub(oz) {
     if (station.isOpen) station.close();
     Object.assign(st, { game, playing: false, drawer: null, side: null, draftRate: null, draftFiscal: {}, budgetNote: null, lastNews: game.news(0).filter((n) => n.major).pop() || null });
     oz.markers.selected = null;
-    el.election.hidden = true; electionCheck(false);
+    politicsCheck(false); scenarioCheck(false);
     strip.reset(game);
     onMonth(); sx.reset(); renderAll();
     const g = gate(); if (g && g.shock) sx.ask(); else if (g) openDrawer(g.seat);
@@ -640,7 +693,9 @@ export function startHub(oz) {
   function boot(saved) {
     let resumed = false;
     if (saved) { try { adopt(HubGame.load(saved)); st.placeholder = false; resumed = true; toast(`Welcome back. It is ${st.game.dateLabel}. Press Play to carry on.`, 5000); } catch (e) { /* an old or broken save: start fresh */ } }
-    if (!resumed) showWelcome(false);
+    // a scenario link opens that scenario's briefing; a saved game waits underneath, untouched until Start is pressed
+    if (scui.link) { setup.mode = "scenario"; setup.scenario = scui.link.id; setup.scenarioSeed = scui.link.seed ?? undefined; showWelcome(resumed); el.toast.style.opacity = 0; }
+    else if (!resumed) showWelcome(false);
     st.booted = true;
     return resumed;
   }
@@ -652,5 +707,5 @@ export function startHub(oz) {
     (err) => { console.warn(err); st.engineFailed = true; if (st.game) { st.game.mountainFailed = true; if (st.side?.type === "site") renderSide(); } });
 
   // for tests and the console
-  window.hub = { st, store, loaded, strip, farm, mountain, station, fx, sx, overview, goalBar, radio, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
+  window.hub = { scenarios: scui, startScenario, st, store, loaded, strip, farm, mountain, station, fx, sx, overview, goalBar, radio, politics: pui, report: pui.report, get game() { return st.game; }, step: stepOnce, setPlaying, openDrawer, openSide, newGame, renderAll, lens };
 }
