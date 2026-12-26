@@ -12,19 +12,20 @@
 import { HubGame, LEVERS } from "../hub/game.js";
 import { SCENARIO_BY_ID } from "../hub/scenarios/index.js";
 
-const [id, nSeeds = "8", only] = process.argv.slice(2);
-const def = SCENARIO_BY_ID[id];
-if (!def) { console.error("Scenarios: " + Object.keys(SCENARIO_BY_ID).join(", ")); process.exit(1); }
+const main = import.meta.url === `file://${process.argv[1]}`;
+const [id, nSeeds = "8", only] = main ? process.argv.slice(2) : [];
+const def = SCENARIO_BY_ID[id] || {};
+if (main && !def.id) { console.error("Scenarios: " + Object.keys(SCENARIO_BY_ID).join(", ")); process.exit(1); }
 
 const QUIET = (cards) => (cards.find((c) => c.id === "none") || cards.find((c) => c.id === "hold") || cards.find((c) => c.id === "lookThrough") || cards[0]).id;
 export const POLICIES = {
   auto: { seats: { rba: "auto", treasurer: "auto" } },
   nothing: { seats: { rba: "player", treasurer: "player" }, card: (g, d) => QUIET(d.cards), rate: (g) => g.snap.national.cash, budget: () => null },
   history: { seats: { rba: "player", treasurer: "player" },
-    card: (g, d, seat) => { const want = ((def.playbook || {}).cards || {})[d.rec.id]; const c = want && want[seat]; return c && d.cards.some((x) => x.id === c) ? c : d.advice; },
-    rate: (g, date) => ((def.playbook || {}).rates || {})[date] ?? g.snap.seats.pendingCash ?? g.snap.national.cash,
-    budget: (g, date) => ((def.playbook || {}).budgets || {})[date] || null,
-    fiscalNow: (g, date) => ((def.playbook || {}).fiscal || {})[date] || null },
+    card: (g, d, seat) => { const want = ((g.scenario.def.playbook || {}).cards || {})[d.rec.id]; const c = want && want[seat]; return c && d.cards.some((x) => x.id === c) ? c : d.advice; },
+    rate: (g, date) => ((g.scenario.def.playbook || {}).rates || {})[date] ?? g.snap.seats.pendingCash ?? g.snap.national.cash,
+    budget: (g, date) => ((g.scenario.def.playbook || {}).budgets || {})[date] || null,
+    fiscalNow: (g, date) => ((g.scenario.def.playbook || {}).fiscal || {})[date] || null },
   advice: { seats: { rba: "player", treasurer: "auto" }, card: (g, d) => d.advice, rate: (g) => g.rbaAdvice().rate },
   splurge: { seats: { rba: "player", treasurer: "player" }, card: (g, d) => d.cards[d.cards.length - 1].id === "hold" ? d.cards[0].id : d.cards[d.cards.length - 1].id, rate: () => 0.1,
     budget: () => ({ purchasesAdj: 0.03, transfersAdj: 0.02 }) },
@@ -50,7 +51,7 @@ export function play(def, policy, seed, trace = false) {
   return g;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (main) {
   const seeds = Array.from({ length: +nSeeds }, (_, i) => 101 + i * 37);
   console.log(`${def.title}: ${def.months} months from ${def.start.year}-${String(def.start.month).padStart(2, "0")}, need ${def.need ?? def.tests.length} of ${def.tests.length}\n`);
   for (const policy of Object.keys(POLICIES)) {
