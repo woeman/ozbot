@@ -105,6 +105,8 @@ export class Director {
 
   // ---------------------------------------------------------------- light, season and weather
   sun(month, deg, morning) { this.S.lighting.timeOfDay = hourFor(month, deg, morning); this.expose(deg); }
+  /** Set the exposure for whatever hour is showing. */
+  exposeNow() { this.expose(elevation(this.month, this.S.lighting.timeOfDay)); }
   /** Set the exposure by the sun: stopped down a little at midday, opened up after dark (more so from high up) so city lights, fires and the land can be seen. */
   expose(deg) {
     const high = this.o ? smooth((this.o.ld - 6.9) / 1.2) : 0;

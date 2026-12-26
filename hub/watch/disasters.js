@@ -38,7 +38,7 @@ export default {
     ]),
     film("The big dry", [
       { cap: "Drought, inland New South Wales", s: 24, sun: [18, 10], on: world("2027-09", "drought", "severe", "nswInland"), tick: months(3, 12), k: [[143.6, -29.6, 980, 20, 40], [145.6, -31.4, 560, 4, 32], [146.6, -32.4, 300, -14, 27]] },
-      { cap: "The same country after rain", s: 26, m: 4, enso: -1, sun: [14, 22], am: true, k: [[146.9, -32.7, 300, 10, 28], [146.0, -31.8, 420, 24, 32], [145.0, -30.6, 700, 36, 37]] },
+      { cap: "Riverina, after good rain", s: 26, m: 9, enso: -1, sun: [14, 24], am: true, k: [[146.9, -34.95, 170, 30, 30], [146.4, -34.65, 105, 12, 27], [145.9, -34.5, 112, -12, 27]] },
     ]),
     film("Hail over the city", [
       { cap: "November. Severe hail over Sydney", s: 24, sun: [30, 18], on: world("2027-10", "hail", "severe", "sydney"), tick: months(3), k: [[150.7, -34.1, 260, -36, 32], [151.0, -33.95, 170, -54, 26], [151.15, -33.87, 120, -70, 23]] },
