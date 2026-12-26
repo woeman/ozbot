@@ -27,13 +27,16 @@ export const POLICIES = {
     budget: (g, date) => ((g.scenario.def.playbook || {}).budgets || {})[date] || null,
     fiscalNow: (g, date) => ((g.scenario.def.playbook || {}).fiscal || {})[date] || null },
   advice: { seats: { rba: "player", treasurer: "auto" }, card: (g, d) => d.advice, rate: (g) => g.rbaAdvice().rate },
+  // a student in the scenario's own seat who takes every "what Australia did" hint, and the advisers otherwise
+  hints: { seats: "scenario", card: (g, d) => d.real || d.advice, rate: (g) => (g.rbaHistory() || g.rbaAdvice()).rate },
   splurge: { seats: { rba: "player", treasurer: "player" }, card: (g, d) => d.cards[d.cards.length - 1].id === "hold" ? d.cards[0].id : d.cards[d.cards.length - 1].id, rate: () => 0.1,
     budget: () => ({ purchasesAdj: 0.03, transfersAdj: 0.02 }) },
 };
 
 /** Play one game of the scenario under a policy. Returns the game. trace: print a line a month. */
 export function play(def, policy, seed, trace = false) {
-  const P = POLICIES[policy], g = new HubGame({ scenario: def.id, seed, seats: P.seats });
+  const P = POLICIES[policy], SEAT = { rba: { rba: "player", treasurer: "auto" }, treasurer: { rba: "auto", treasurer: "player" }, both: { rba: "player", treasurer: "player" } };
+  const g = new HubGame({ scenario: def.id, seed, seats: P.seats === "scenario" ? SEAT[def.seat] || SEAT.both : P.seats });
   let last = null;                           // the playbook's rate holds between its dated moves
   const line = () => { const n = g.snap.national, b = g.snap.budget; return `${g.snap.date} cash ${n.cash.toFixed(2)} cpi ${n.cpi.toFixed(1)} u ${n.unemployment.toFixed(1)} growth ${n.gdpGrowth.toFixed(1)} aud ${(n.aud * 100).toFixed(0)} budget ${b.budgetGDP.toFixed(1)} debt ${b.debtGDP.toFixed(0)} iron ${g.history[g.history.length - 1].ironOre.toFixed(0)}`; };
   if (trace) console.log(line());

@@ -142,6 +142,16 @@ export class ScenarioRun {
       if (a.commodity) game.eco.commodityShock(...a.commodity);
     }
   }
+  /** What Australia chose on a response card, from the playbook: a card id, or null. */
+  realCard(shockId, seat) { const c = ((this.def.playbook || {}).cards || {})[shockId]; return (c && c[seat]) || null; }
+  /** What the Reserve Bank set at the meeting ahead: { rate, date }, or null. Between its dated moves it held. */
+  realRate(game) {
+    const rates = (this.def.playbook || {}).rates, next = game.snap.calendar.next;
+    if (!rates || !next || !next.rbaMeeting) return null;
+    const dates = Object.keys(rates).sort(), before = dates.filter((d) => d <= next.date);
+    if (!before.length) return null;                      // the playbook has not started moving yet
+    return { rate: rates[before[before.length - 1]], date: next.date, moved: rates[next.date] != null };
+  }
   /** After a month has been played: keep the quarter's real GDP, file the history lines, and close the scenario at its last month. */
   after(game) {
     const snap = game.snap, m = snap.month;
@@ -196,11 +206,11 @@ export class ScenarioRun {
     const d = this.def, tests = this.tests(game), n = tests.length, need = d.need ?? n, passed = tests.filter((t) => t.ok).length;
     const over = this.over, won = passed >= need, result = over ? (won ? "won" : "lost") : null;
     const grade = GRADES[Math.min(4, n - passed)], score = Math.round(100 * tests.reduce((a, t) => a + t.credit, 0) / n);
-    const headline = over ? `${d.title}: ${won ? "won" : "lost"}, grade ${grade}` : `${d.title}: ${passed} of ${n} tests on track`;
+    const headline = over ? (won ? d.won : d.lost) : `${passed} of ${n} tests on track.`;
     const summary = over ? (won ? d.won : d.lost) : `${plural(Math.max(0, this.total - game.snap.month), "month")} to go.`;
     return { id: d.id, title: d.title, years: d.years, over, result, status: over ? result : "running", grade, score, passed, need, headline, summary,
       tests: tests.map((t) => ({ key: t.key, label: t.label, value: t.text, target: t.target, real: t.real, ok: t.ok })),
-      lines: tests.map((t) => `${t.label}: ${t.text} (target ${t.target}). ${t.ok ? "Passed" : "Missed"}.`), real: d.real, lesson: d.lesson };
+      lines: [], real: Array.isArray(d.real) ? d.real.join(" ") : d.real || "", lesson: d.lesson };
   }
 }
 

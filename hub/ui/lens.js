@@ -7,8 +7,8 @@ export const LENSES = [
   { id: "unemployment", label: "Jobs", title: "Unemployment rate", legend: "Unemployment by state", get: (s) => s.unemployment, show: (v) => num(v, 1) + "% unemployed", short: (v) => num(v, 1) + "%", minSpan: 0.8, lowGood: true },
   // The states' growth is measured over the year, like the Growth dial. The game's history begins in January 2027, so
   // in the first twelve months there is less than a year to measure and the figure is growth since that January.
-  { id: "gsp", label: "Growth", title: "State growth over the year (during 2027: since January 2027)", legend: (snap) => (snap.month < 12 ? "State growth since January 2027" : "State growth over the year"),
-    get: (s) => s.gsp, show: (v, snap) => signed(v, 1, "%") + (snap && snap.month < 12 ? " since Jan 2027" : " over the year"), short: (v) => signed(v, 1, "%"), minSpan: 1 },
+  { id: "gsp", label: "Growth", title: "State growth over the year (in the first year: since the game began)", legend: (snap) => (snap.month < 12 ? "State growth since the game began" : "State growth over the year"),
+    get: (s) => s.gsp, show: (v, snap) => signed(v, 1, "%") + (snap && snap.month < 12 ? " since the start" : " over the year"), short: (v) => signed(v, 1, "%"), minSpan: 1 },
   { id: "housing", label: "Housing", title: "Median dwelling price", legend: "Median home price by state", get: (s) => s.medianPrice, show: (v) => price(v) + " median home", short: (v) => price(v), minSpan: 300, neutral: true },
   { id: "rain", label: "Rain", title: "Rainfall against normal", legend: "Rain against normal, state by state", get: (s) => s.weather.rainfallAnomaly, show: (v) => (v > 0.25 ? "Wetter than usual" : v < -0.25 ? "Drier than usual" : "Normal rain"), fixed: [-1, 1], rain: true, ends: ["Drier", "Wetter"] },
 ];

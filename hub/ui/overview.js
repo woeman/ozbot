@@ -25,10 +25,10 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
   function goalCard(g) {
     const s = g.goal();
     return h("section", { class: "ov-card ov-goal" },
-      h("h3", { text: s.mode === "campaign" ? "The campaign" : "The sandbox" }),
+      h("h3", { text: s.mode === "campaign" ? "The campaign" : s.mode === "scenario" ? "The scenario" : "The sandbox" }),
       h("div", { class: "gt", text: s.term ? s.term.title : s.title }),
       meter(s.value, s.status),
-      h("div", { class: "gl" }, h("span", { text: s.label }), s.mode === "campaign" && !s.over ? h("span", { text: `${s.total - s.monthsLeft} of ${s.total} months played` }) : s.best ? h("span", { text: `Longest run ${s.best}` }) : null),
+      h("div", { class: "gl" }, h("span", { text: s.label }), (s.mode === "campaign" || s.mode === "scenario") && !s.over ? h("span", { text: `${s.total - s.monthsLeft} of ${s.total} months played` }) : s.best ? h("span", { text: `Longest run ${s.best}` }) : null),
       h("p", { class: "gn", text: s.note }),
       h("div", { class: "ov-targets" }, s.targets.map((t) => h("div", { class: "ov-target" },
         h("div", { class: "k" }, lamp(t.ok ? "ok" : "warn"), t.label), h("div", { class: "v", text: t.value.replace(" of GDP", "") }), h("div", { class: "t", text: `${cap(t.word)}. Target ${t.target}.` })))));
@@ -193,7 +193,7 @@ export function createOverview(root, { game, oz, observing, go, frameOpen }) {
     put(clear(root),
       h("header", { class: "ov-head" },
         h("div", null, h("div", { class: "k", text: "State of the Nation" }), h("h1", { text: g.dateLabel }),
-          h("div", { class: "s", text: `${sea.name} · ${s.financialYear} financial year · ${gs.mode === "campaign" ? (gs.over ? "the election has been held" : `campaign, election in ${gs.monthsLeft} ${gs.monthsLeft === 1 ? "month" : "months"}`) : "sandbox"}${observing() ? " · observing" : ""}` })),
+          h("div", { class: "s", text: `${sea.name} · ${s.financialYear} financial year · ${gs.mode === "campaign" ? (gs.over ? "the election has been held" : `campaign, election in ${gs.monthsLeft} ${gs.monthsLeft === 1 ? "month" : "months"}`) : gs.mode === "scenario" ? (gs.over ? "scenario finished" : `scenario, ${gs.monthsLeft} ${gs.monthsLeft === 1 ? "month" : "months"} to go`) : "sandbox"}${observing() ? " · observing" : ""}` })),
         h("button", { class: "ov-close", id: "overviewClose", title: "Back to the map (O or Esc)", onclick: () => close() }, "Back to the map")),
       body);
     body.scrollTop = scroll;

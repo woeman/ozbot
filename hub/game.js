@@ -93,7 +93,7 @@ export class HubGame {
     this.farm = new Farm(this.seed, opts.save && opts.save.farm);
     this.farm.ensure(this._farmEconomy());
     // Mountainside. Its engine is loaded separately (hub/mountain/load.js) and may arrive after the game starts.
-    this.mountain = new Mountain(this.seed, opts.save && opts.save.mountain);
+    this.mountain = new Mountain(this.seed, opts.save && opts.save.mountain, 2027 - +this.snap.date.slice(0, 4));
     this.mountainFailed = false;
     if (opts.mountainEngine) this.attachMountain(opts.mountainEngine);
     // Bullwaddy Station, the same way.
@@ -179,6 +179,8 @@ export class HubGame {
 
   // ------------------------------------------------------------------ Reserve Bank
   rbaAdvice() { return this.eco.rbaAdvice(); }
+  /** In a scenario: what the Reserve Bank really set at the meeting ahead, { rate, date }, or null (hub/scenarios/). */
+  rbaHistory() { return this.scenario && !this.scenario.over ? this.scenario.realRate(this) : null; }
   /** The Governor's decision for the next meeting. Rates move in steps of 5 basis points, 0.10% to 15%. */
   decideRate(rate) {
     const r = clamp(round(rate, 0.05), 0.1, 15);
@@ -255,7 +257,8 @@ export class HubGame {
       const cards = p.cards.filter(room).map((c) => ({ ...c, months: c.budget?.months ?? 0, costBn: c.budget ? ((c.budget.pa || 0) + (c.budget.ta || 0)) * scale * gdp : 0 }));
       const advised = this.shocks.aiChoice(this.eco, p, p.rec);
       const note = cards.length < p.cards.length ? `The cash rate is ${cash.toFixed(2)}% and cannot go below ${floor.toFixed(2)}%, so ${cards.some((c) => c.cash < 0) ? "the larger emergency cuts are" : "an emergency cut is"} not on offer.` : null;
-      return { ...p, cards, note, advice: cards.some((c) => c.id === advised) ? advised : (cards.find((c) => c.id === "hold") || cards[0]).id };
+      const real = this.scenario && !this.scenario.over ? this.scenario.realCard(p.rec.id, seat) : null;
+      return { ...p, cards, note, real: real && cards.some((c) => c.id === real) ? real : null, advice: cards.some((c) => c.id === advised) ? advised : (cards.find((c) => c.id === "hold") || cards[0]).id };
     });
   }
   /** Play a response card. */
@@ -385,13 +388,14 @@ export class HubGame {
   mountainMonthRequest() {
     const g = this.gate();
     if (g) return { ok: false, reason: g.seat === "rba" ? "The Reserve Bank Board meets next. Go back to the map and set the cash rate first." : "It is Budget time. Go back to the map and deliver the Budget first." };
-    return { ok: true, economy: this.mountain.api.readEconomy(this._mountainSnap()) };
+    return { ok: true, economy: this.mountain.economyFor(this._mountainSnap()) };
   }
   /** The player is leaving part-way through a month. Keep the company as it stands. */
   mountainState(state) { this.mountain.adopt(state, this.snap.date); }
   /** The game page finished the month. The whole country moves on a month with it. */
   mountainMonthDone(state, report) {
     const date = this.snap.date;
+    if (report && this.mountain.shift) report = { ...report, date: this.mountain.home(report.date) };   // back from Mountainside's calendar
     if (!report || report.date !== date) throw new Error(`Mountainside reported ${report && report.date}, but the map is at ${date}.`);
     const [y, m] = date.split("-").map(Number), next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
     this.mountain.adopt(state, next);

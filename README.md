@@ -131,6 +131,35 @@ least three years after the game starts). `hub/politics.js` holds all of it and 
 elections won and endings; `--pol k=v` tries a setting. The latest table is at the foot of `hub/politics.js`.
 Scenario games show polls and Budget night but hold no election and have no ending of their own.
 
+## Scenarios
+
+Six real episodes, each played from its real opening month with the real opening numbers, a scripted world and
+three or four tests set beside what Australia actually achieved. Choose **Scenarios** on the title screen, or
+open one straight from a link: `?scenario=gfc` (add `&seed=123` to give everyone the same world).
+
+| id | Scenario | Years | Seat |
+| --- | --- | --- | --- |
+| `gfc` | The global financial crisis | 2008 to 2011 | both |
+| `covid` | The pandemic | 2020 to 2022 | Treasurer |
+| `inflation` | The inflation spike | 2022 to 2025 | Governor |
+| `miningboom` | The mining boom | 2005 to 2008 | both |
+| `tradeban` | China's trade restrictions | 2020 to 2023 | Treasurer |
+| `megadrought` | The big dry | 2018 to 2020 | Treasurer |
+
+- Each scenario is one data file in `hub/scenarios/` (the fields are documented at the top of `run.js`): opening
+  numbers, a month-by-month script of world events and "what really happened" news lines, the tests, the ending
+  text, and a playbook of what Australia did. The playbook drives the hints a player sees ("What Australia did"
+  on a response card, "Do what the Bank did" at a Board meeting).
+- A scenario game has `goalInfo.mode === "scenario"`. Politics still runs the polls and Budget night, but no
+  election is held and nothing ends the game except the scenario's last month. `game.scenarioResult()` feeds
+  the first section of the report card.
+- The economy stays its 2027 size; only the date, the rates and the ratios are historical. Mountainside's own
+  calendar starts in 2027, so in an earlier year the company runs a whole number of years ahead
+  (`Mountain.shift`) and its own screen shows that later year.
+- `node tools/scenario-lab.mjs <id> [games] [policy]` plays a scenario with no browser under six play styles
+  (`auto`, `nothing`, `history`, `advice`, `hints`, `splurge`) and prints every test. The balance to keep:
+  `hints` and `history` win, `nothing` and `splurge` lose. `tests/scenarios.test.mjs` holds that line.
+
 ## The advisers
 
 Six economists stand at the left of the screen and explain the game as it runs: Adam Smith (chief of staff,

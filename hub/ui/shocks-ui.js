@@ -156,6 +156,7 @@ export function createShockUi({ st, game, oz, toast, renderAll, setPlaying, open
       h("div", { class: "dc-cards" }, d.cards.map((c) => h("button", { class: "dc-card" + (c.id === d.advice ? " advised" : ""), onclick: () => choose(d, g.seat, c) },
         h("span", { class: "t", text: c.label }),
         c.id === d.advice ? h("span", { class: "tag", text: g.seat === "treasurer" ? "Treasury advice" : "Staff advice" }) : null,
+        c.id === d.real ? h("span", { class: "tag real", text: "📜 What Australia did" }) : null,
         h("span", { class: "s", text: c.blurb }),
         h("span", { class: "cost", text: costLine(c, g.seat, sn) }),
         h("span", { class: "trade", text: c.tradeoff }))))));

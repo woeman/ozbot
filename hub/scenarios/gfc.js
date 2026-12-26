@@ -3,7 +3,7 @@
 // 5206.0 (GDP); Budget papers 2008-09 to 2011-12 (the two stimulus packages, the deficits, securities on issue).
 export default {
   id: "gfc", title: "The global financial crisis", years: "2008 to 2011", icon: "📉", seat: "both",
-  tagline: "Wall Street has frozen. Keep Australia out of recession without leaving a mountain of debt.",
+  tagline: "Wall Street has frozen. Keep Australia out of recession, then bring interest rates back to normal.",
   briefing: [
     "It is October 2008. Three weeks ago the investment bank Lehman Brothers failed, and banks around the world have stopped lending to each other. Share markets have lost a third of their value and the price of iron ore and coal is falling fast.",
     "Australia goes in strong: unemployment is 4.3%, the lowest in a generation, the Budget is in surplus and the government owes almost nothing. But inflation is 5.0% after a long boom, so the cash rate is a steep 7.00%.",
@@ -37,13 +37,13 @@ export default {
   tests: [
     { key: "recession", label: "Recession", target: "none", real: "None (one quarter of falling GDP, December 2008)", kind: "recession" },
     { key: "jobs", label: "Peak unemployment", target: "6.5% or lower", real: "5.9% (June 2009)", kind: "peak", series: "unemployment", max: 6.5 },
-    { key: "inflation", label: "Inflation at the end", target: "between 1.0% and 3.5%", real: "3.4% (September quarter 2011)", kind: "end", series: "cpi", min: 1, max: 3.5,
+    { key: "inflation", label: "Inflation at the end", target: "between 1.0% and 3.5%", real: "3.5% (September quarter 2011)", kind: "end", series: "cpi", min: 1, max: 3.5,
       why: "Above the band means the support was left on too long. Far below it means the economy is still short of spending." },
     { key: "normal", label: "Cash rate at the end", target: "3.0% or higher", real: "4.75%", kind: "end", series: "cash", min: 3, digits: 2, avg: 1,
       why: "Emergency settings are for emergencies. A cash rate still near the floor three years on means the support was never wound back." },
   ],
   need: 3,
-  won: "Australia came through the worst world slump since the 1930s without a recession. That is what happened in real life too, and almost nowhere else.",
+  won: "Australia came through the worst world slump since the 1930s in good shape. In real life it did so without a recession, almost alone among rich countries.",
   lost: "The crisis got the better of the economy this time. In real life Australia was one of very few rich countries to avoid a recession, so it could be done.",
   real: [
     "The Reserve Bank cut the cash rate from 7.25% to 3.00% in seven months, starting before the worst of the news. The government spent about $52 billion (4% of a year's GDP) in two packages: cash to households first, then building. It also guaranteed bank deposits.",

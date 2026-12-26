@@ -28,7 +28,7 @@ export function createGoalBar(host, { game, observing }) {
     const s = g.goal(), seats = g.snap.seats, both = seats.rba === "player" && seats.treasurer === "player";
     const mine = !observing() && (seats.rba === "player" || seats.treasurer === "player");
     const role = both ? "Governor and Treasurer" : seats.rba === "player" ? "Governor" : "Treasurer";
-    const kicker = mine ? "Your goal" : "The government's goal";
+    const kicker = s.mode === "scenario" ? (mine ? "Scenario · your goal" : "Scenario · the autopilot's goal") : mine ? "Your goal" : "The government's goal";
     const title = s.term ? s.term.title : s.title;
     const why = (mine ? `You are ${role}. ` : "Both seats are on autopilot; this is its scorecard. ") + (s.term ? s.term.why : s.why);
     const next = JSON.stringify([kicker, title, s.label, s.status, s.value, s.note, s.targets.map((t) => [t.value, t.ok])]);
