@@ -28,6 +28,7 @@ export class Director {
     oz.renderer.toneMapping = NeutralToneMapping;
     this.S.palette.fog = "#8fc3e6"; this.S.lighting.goldenHour = 1.8; this.S.lighting.sunIntensity = 3.3;
     this.S.camera.minDistKm = 30;
+    this.S.weather.hideBelowKm = 1200; this.S.weather.cloudParting = 1;      // clouds are for the high shots; they clear before the camera comes down through them
     this.markers(false);
     this.fx = createFx(oz);
     this.lens = new Lens(oz);
@@ -124,7 +125,7 @@ export function film(title, shots) {
   const enter = (d, i) => {
     const s = shots[i]; cur = i;
     if (s.m) { d.season(s.m, { enso: s.enso, shocks: s.shocks || s.fx }); }
-    if (s.fx) d.fx.sync(s.fx); else if (!s.join) d.fx.sync([]);
+    if (s.fx || s.m) d.fx.sync(s.fx || []);      // a shot in a running game keeps its events
     if (s.on) s.on(d);
     if (s.cap) d.caption(s.cap, s.capFor || 5.5);
     if (!s.join) { d.fade(false); d.settle(5); }

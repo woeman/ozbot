@@ -2,11 +2,12 @@
 // a steady hand (game.js). Nothing is planned: each month the camera reads the news and flies to whatever matters most,
 // and wanders when nothing does. Which world it is changes from one showing to the next.
 import { Play, CANBERRA, rateMoved } from "./game.js";
-import { Flight, pose, smooth, lerp } from "./camera.js";
-import { hourFor, elevation } from "./director.js";
+import { Flight, pose } from "./camera.js";
+import { hourFor } from "./director.js";
 
 const WORLDS = [16, 10, 24, 7, 6];        // worlds with a good mix of weather, booms and trouble
-const MONTH = 4.2, DAY = 84;              // seconds a month lasts, and seconds from one sunrise to the next
+const MONTH = 4.4, STORY = 9;             // seconds a month lasts on average, and how long the clock waits on a big story
+const DUSK = 0.45;                        // how often a city is shown with its lights coming on
 const LENSES = ["unemployment", "rain", "gsp", "housing", "unemployment"];
 const LENS_CAP = { unemployment: "Unemployment, state by state", rain: "Rain against normal", gsp: "Growth by state", housing: "Home prices by state" };
 
@@ -25,10 +26,11 @@ const cap1 = (s) => s[0].toUpperCase() + s.slice(1);
 /** How much a news item is worth a look, and where from. */
 function story(n, g) {
   const rec = n.key && g.shocks.active.find((r) => r.key === n.key), here = rec && rec.lon != null && rec.state !== "national";
-  const r = rec ? rec.radiusKm || 80 : 80, dist = Math.max(190, Math.min(1150, r * 3.3));
+  const r = rec ? rec.radiusKm || 80 : 80, dist = Math.max(170, Math.min(1150, r * 2.7));
   if (n.kind === "shock" && rec) {
     const w = n.tier === "severe" ? 100 : n.tier === "major" ? (n.tone === "good" ? 72 : 84) : n.lon != null ? 24 : 0;
-    const text = rec.name ? `Cyclone ${rec.name}` : here && rec.place ? `${rec.title}, ${rec.place.replace(/^the /, "")}` : rec.title;
+    const long = here && rec.place ? `${rec.title}, ${rec.place.replace(/^the /, "")}` : rec.title;
+    const text = rec.name ? `Cyclone ${rec.name}` : long.length < 46 ? long : rec.title;
     return { w, text, lon: here ? rec.lon : null, lat: rec.lat, dist, id: rec.id + (here ? rec.placeId : "") };
   }
   if (n.kind === "economy") return { w: 70, text: n.headline, id: "economy" };
@@ -38,30 +40,33 @@ function story(n, g) {
   return { w: 0 };
 }
 
-const S = { play: null, flight: null, t: 0, held: 0, m: 0, recent: new Map(), spots: [], clock: 0, lensAt: -1 };
+const S = { play: null, flight: null, t: 0, held: 0, m: 0, next: 0, recent: new Map(), spots: [], hour: null, way: 1, dusk: false, arrows: null };
+const CITIES = new Set(["Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide", "Gold Coast", "Hobart"]);
 
 function fly(d, to, o = {}) {
   const from = S.p || pose([134, -28, 4200, 0, 58]), hop = Math.hypot(to.x - from.x, to.z - from.z);
-  S.flight = new Flight(from, to, o.T || Math.max(3.8, Math.min(7.5, 3.4 + hop / 700)), { turn: o.turn ?? (Math.random() < 0.5 ? -1.1 : 1.1), push: 0.004 });
-  S.t = 0;
+  S.flight = new Flight(from, to, o.T || Math.max(3.4, Math.min(6, 3 + hop / 800)), { turn: o.turn ?? (Math.random() < 0.5 ? -1.1 : 1.1), push: 0.004 });
+  S.t = 0; S.dusk = false;
 }
 const wide = (d) => fly(d, pose([137.5 + Math.random() * 3, -29.5, 3300, (Math.random() - 0.5) * 24, 47]), { turn: 0.5 });
 function goTo(d, s) {
-  if (s.lon == null) wide(d);
+  if (s.lon == null) { if (s.id === "rate" || s.id === "budget") wide(d); else wander(d, true); }   // national news without arrows is told over somewhere real
   else fly(d, pose([s.lon, s.lat, s.dist, (S.p ? S.p.yaw * 57.3 : 0) * 0.4 + (Math.random() - 0.5) * 70, s.dist > 600 ? 38 : 30]));
 }
-function wander(d) {
+function wander(d, quiet = false) {
   const month = S.play.month, last = S.last || [0, 134, -28];
   const ok = SPOTS.filter((s) => !S.spots.includes(s[0]) && (!s[6] || s[6].includes(month)));
   // a near-ish neighbour, so the wandering reads as a journey
   const pick = ok.sort((a, b) => Math.hypot(a[1] - last[1], a[2] - last[2]) - Math.hypot(b[1] - last[1], b[2] - last[2]))[Math.floor(Math.random() ** 1.5 * Math.min(6, ok.length))];
   S.spots.push(pick[0]); if (S.spots.length > 14) S.spots.shift();
-  S.last = pick; fly(d, pose(pick.slice(1, 6))); d.caption(pick[0], 5);
+  S.last = pick; fly(d, pose(pick.slice(1, 6))); S.dusk = CITIES.has(pick[0]) && Math.random() < DUSK; if (!quiet) d.caption(pick[0], 5);
 }
 
-function month(d, chapter, t) {
-  const g = S.play.g, news = S.play.step(), now = g.snap.month;
-  if (d.lensId && d.lensId !== "off") return;
+/** Play a month and follow its biggest story. Returns true when the clock should wait on it. */
+function month(d) {
+  const g = S.play.g, news = S.play.step(false), now = g.snap.month;
+  S.arrows = news;
+  if (d.lensId && d.lensId !== "off") return false;
   let best = { w: 0 };
   for (const n of news) {
     const s = story(n, g); if (!s.w) continue;
@@ -69,16 +74,19 @@ function month(d, chapter, t) {
     if (s.w > best.w) best = s;
   }
   if (best.w > 20 && (S.held > 6.5 || best.w > 80 && S.held > 4) && best.w > (S.held > 10 ? 20 : 40)) {
-    S.recent.set(best.id, now); S.held = 0; goTo(d, best); d.caption(cap1(best.text), 5.5);
+    S.recent.set(best.id, now); S.held = 0; goTo(d, best); d.caption(cap1(best.text), 5.5); return best.lon != null && best.w > 34;
   } else if (S.held > 11) { S.held = 0; wander(d); }
+  return false;
 }
 
-/** The light: a day every DAY seconds, hurrying through the night. */
+/** The light drifts between morning and late afternoon and back; over a city it sometimes runs on until the windows light up. */
 function light(d, dt) {
-  S.clock = (S.clock + dt / DAY) % 1;
-  const m = d.month, rise = hourFor(m, -1, true), set = hourFor(m, -1, false), u = S.clock;
-  const h = u < 0.8 ? lerp(rise, set, u / 0.8) : (set + (24 - set + rise) * smooth((u - 0.8) / 0.2)) % 24;
-  d.S.lighting.timeOfDay = h; d.expose(elevation(m, h));
+  const m = d.month, am = hourFor(m, 16, true), pm = hourFor(m, S.dusk ? -7 : 7, false);
+  if (S.hour === null) S.hour = am;
+  if (S.dusk) S.way = 1; else if (S.hour <= am) S.way = 1; else if (S.hour >= pm) S.way = -1;
+  const late = S.hour - hourFor(m, 7, false), rate = S.dusk ? 0.75 : late > 0.3 ? 1.6 : 0.24;
+  S.hour = Math.min(pm > S.hour ? pm : 24, Math.max(am, S.hour + S.way * rate * dt));
+  d.S.lighting.timeOfDay = S.hour; d.exposeNow();
 }
 
 const chapter = (i) => {
@@ -88,7 +96,7 @@ const chapter = (i) => {
     start(d) {
       if (!S.play || i === 0 || d.game !== S.play.g) { S.play = new Play(d, { seed: S.seed || (S.seed = WORLDS[Math.floor(Math.random() * WORLDS.length)]) }); S.recent.clear(); }
       if (i) S.play.skipTo(`${y}-01`); else S.play.board();
-      Object.assign(S, { m: 0, held: 4, p: null, clock: 0.12, lensed: false, done: false });
+      Object.assign(S, { m: 0, next: MONTH, held: 4, p: null, hour: null, way: 1, lensed: false, done: false, arrows: null });
       S.p = pose([134 + i, -28, 4600 - i * 150, (i - 2) * 6, 60]);
       fly(d, pose([[151.2, -33.86, 90, -50, 23], [115.84, -31.96, 90, -90, 22], [144.96, -37.83, 90, 30, 23], [153.03, -27.47, 86, 66, 23], [138.6, -34.93, 90, -50, 24]][i]), { T: 9 });
       d.caption(String(y), 5);
@@ -96,9 +104,14 @@ const chapter = (i) => {
     update(d, dt, t) {
       if (dt > 0) {
         S.t += dt; S.held += dt; light(d, dt);
-        while (S.m < Math.min(24, Math.floor(t / MONTH))) { S.m++; if (!(last && S.done)) month(d, i, t); }
+        const end = seconds - (last ? 14 : 1);
+        if (S.m < 24 && t >= S.next && !S.done) {
+          S.m++; const wait = month(d), left = (end - t) / Math.max(1, 24 - S.m);
+          S.next = t + (wait && left > 2.6 ? STORY : Math.max(1.6, Math.min(5, left)));
+        }
+        if (S.arrows && S.t > S.flight.T * 0.55) { S.play.arrows(S.arrows); S.arrows = null; }      // sent once the camera is there to see them
         const lensStart = seconds * 0.52;
-        if (!S.lensed && t > lensStart && t < lensStart + 9) { S.lensed = true; S.held = 0; fly(d, pose([134.3, -28, 4500, 0, 62]), { turn: 0.15, T: 5 }); d.setLens(LENSES[i]); d.caption(LENS_CAP[LENSES[i]], 9); S.clock = Math.min(S.clock, 0.6); }
+        if (!S.lensed && t > lensStart && t < lensStart + 9) { S.lensed = true; S.held = 0; fly(d, pose([134.3, -28, 4500, 0, 62]), { turn: 0.15, T: 5 }); d.setLens(LENSES[i]); d.caption(LENS_CAP[LENSES[i]], 9); S.hour = Math.min(S.hour ?? 12, 14.5); }
         if (S.lensed && d.lensId && d.lensId !== "off" && t > lensStart + 11) { d.setLens("off"); S.held = 20; }
         if (last && !S.done && t > seconds - 14) {
           S.done = true; const n = S.play.g.snap.national;

@@ -41,11 +41,11 @@ export class Play {
     g.decideFiscal({ purchasesAdj: lean, transfersAdj: lean * 0.5 }, "budget");
     if (g.gate() && !g.gate().shock) g.passBudget();
   }
-  /** One month. Returns its news, with the arrows already sent across the map. */
-  step() {
+  /** One month. Returns its news, with the arrows sent across the map at once unless `send` is false. */
+  step(send = true) {
     this.decide();
     const r = this.g.step(); if (r.blocked) { this.decide(); return []; }
-    this.board(); this.arrows(r.news);
+    this.board(); if (send) this.arrows(r.news);
     return r.news;
   }
   /** Run on to a month (YYYY-MM) with nobody watching. */
