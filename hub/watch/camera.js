@@ -74,7 +74,7 @@ export class Rig {
     this.y = this.y === null || snap ? gy : lerp(this.y, gy, k);
     const want = Math.max(this.need(p, this.y), ahead ? this.need(ahead, this.y) : 0);
     this.lift = snap ? want : lerp(this.lift, want, 1 - Math.exp(-dt * (want > this.lift ? 2.4 : 0.7)));
-    const dist = Math.exp(p.ld);
+    const dist = Math.exp(p.ld) * (this.ctl.cam.aspect < 1 ? 1.35 : 1);      // stand back on an upright phone
     ctl.goal.set(p.x, this.y, p.z); ctl.target.copy(ctl.goal);
     ctl.dist = ctl.goalDist = dist; ctl.yaw = ctl.goalYaw = p.yaw;
     ctl.tiltOffset = 0; ctl.tiltOffset = ctl.goalTilt = p.pitch + this.lift - ctl.tiltFor(dist);

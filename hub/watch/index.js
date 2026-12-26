@@ -25,6 +25,8 @@ const CSS = `
 #labels { opacity: 0; transition: opacity .8s; }
 #labels.on { opacity: 1; }
 #labels .lbl:not(.lbl-state) { display: none !important; }
+#labels .lbl-state { font-size: clamp(12px, 1.2vw, 26px); }
+#labels .lbl-val { font-size: clamp(12px, 1.15vw, 25px); padding: .25em .7em; }
 html, body { background: #000; cursor: none; }
 #watchShade { position: fixed; inset: 0; background: #000; z-index: 40; pointer-events: auto; touch-action: none; }
 #watchCap { position: fixed; left: 4.2vw; bottom: 6.5vh; z-index: 41; pointer-events: none; opacity: 0; max-width: min(80vw, 34em);
