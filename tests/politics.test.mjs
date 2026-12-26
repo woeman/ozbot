@@ -30,7 +30,7 @@ test("the voter groups add up, and each feels its own part of the economy", () =
   assert.ok(base.retirees - inflation.retirees > base.business - inflation.business, "inflation hurts retirees most");
   assert.ok(base.workers - jobless.workers > base.retirees - jobless.retirees, "unemployment hurts wage earners most");
   const t = groupTarget(GROUPS.find((g) => g.id === "workers"), { ...GOOD, house: 12 });
-  assert.equal(t.gripe, "home values are rising", "renters dislike what owners like");
+  assert.equal(t.gripe, "home prices are climbing out of reach", "renters dislike what owners like");
 });
 
 test("votes turn into seats: 150 in all, about three a point, and the states add up", () => {

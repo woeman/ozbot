@@ -33,10 +33,10 @@ export function subjectsOf(rows, pol = null) {
   const dDebt = (last.debtGDP ?? 0) - (first.debtGDP ?? 0), peakU = Math.max(...un, 0), maxCpi = Math.max(...cpi, 0), minCpi = Math.min(...cpi, 9);
   const out = [];
   const add = (key, label, score, value, target, real, line) => out.push({ key, label, score: Math.round(clamp(score, 0, 100)), grade: gradeOf(clamp(score, 0, 100)), value, target, real, line });
-  add("prices", "Prices", 100 - 30 * Math.max(0, miss - 0.3),
+  add("prices", "Prices", 100 - 40 * Math.max(0, miss - 0.25),
     `Inflation averaged ${one(mean(cpi))}% and was inside the band in ${inBand} of ${plural(rows.length, "month")}`, `${GOAL.band[0]} to ${GOAL.band[1]}%, on average`,
     `Australia averaged ${REAL.cpi}% and was inside the band ${REAL.cpiInBand}% of the time`,
-    miss <= 0.6 ? "Prices stayed close to target, so nobody had to think much about them. That is what success looks like." : mean(cpi) > 3 ? "Inflation ran above target for long stretches. High inflation is a tax on savings and on anyone whose pay does not keep up." : mean(cpi) < 2 ? "Inflation ran below target, which usually means spending was too weak and people who wanted work went without." : "Inflation swung on both sides of the target.");
+    miss <= 0.5 ? "Prices stayed close to target, so nobody had to think much about them. That is what success looks like." : miss <= 0.9 && mean(cpi) > 2.5 ? "Inflation was a little above target on average. Close, but anyone on a fixed income noticed." : mean(cpi) > 3 ? "Inflation ran above target for long stretches. High inflation is a tax on savings and on anyone whose pay does not keep up." : mean(cpi) < 2 ? "Inflation ran below target, which usually means spending was too weak and people who wanted work went without." : "Inflation swung on both sides of the target.");
   add("jobs", "Jobs", 100 - 22 * (mean(un) - 4.2),
     `Unemployment averaged ${one(mean(un))}% and peaked at ${one(peakU)}%`, `${GOAL.maxUnemployment}% or lower`, `Australia averaged ${REAL.unemployment}%`,
     mean(un) <= 5 ? "Close to full employment for most of the period. Each tenth of a point is about 15,000 people in work." : mean(un) <= 6 ? "Unemployment was a little above what the economy can sustain. Some of that is the price of bringing inflation down." : "Unemployment was high for a long time. Long spells out of work leave scars: skills fade, and some people never return.");
@@ -110,7 +110,7 @@ export function reportCard(game) {
   const W = WEIGHTS[seat]; let tot = 0, wsum = 0;
   for (const s of subjects) { s.weight = W[s.key] ?? 0; s.mine = s.weight > 0; tot += s.weight * s.score; wsum += s.weight; }
   const score = Math.round(wsum ? tot / wsum : 0), grade = gradeOf(score);
-  const record = (pol ? pol.elections : []).filter((e) => e.date <= to).map((e) => ({ date: e.date, when: dateWords(e.date), result: e.result, words: `${PARTIES[e.party].name} ${VERDICT_WORDS[e.result]}`, seats: `${e.seats.gov} of ${POL.seats} seats`, vote: `${e.tpp.toFixed(1)} to ${(100 - e.tpp).toFixed(1)}` }));
+  const record = (pol ? pol.elections : []).filter((e) => e.date <= to).map((e) => ({ date: e.date, when: dateWords(e.date), result: e.result, words: `the ${PARTIES[e.party].name} was ${VERDICT_WORDS[e.result]}`, seats: `${e.seats.gov} of ${POL.seats} seats`, vote: `${e.tpp.toFixed(1)} to ${(100 - e.tpp).toFixed(1)}` }));
   const who = !T && !R ? "The autopilot" : seat === "both" ? "Treasurer and Governor" : seat === "rba" ? "Governor of the Reserve Bank" : "Treasurer";
   const final = !!ending || !!(scenario && scenario.status !== "running");
   return { final, seat, who, mode, title: ending ? ending.title : final ? "The final report" : "The record so far", ending,

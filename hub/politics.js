@@ -13,6 +13,7 @@
 // Calibration (tools/politics-check.mjs, 16 games each, random events on): see the table at the foot of this file.
 import { u } from "./shocks/rng.js";
 import { card as cardOf } from "./shocks/responses.js";
+import { theTitle } from "./shocks/engine.js";
 import { GOAL, monthCheck, monthsBetween } from "./goal.js";
 
 export const POLITICS_VERSION = 1;
@@ -52,11 +53,11 @@ const TERMS = {
   prices: { label: "prices", f: (x) => (x.cpi > 3 ? clamp(-8 * (x.cpi - 3), -30, 0) : x.cpi < 2 ? clamp(-4 * (2 - x.cpi), -12, 0) : 3),
     good: "prices are rising slowly", bad: (x) => (x.cpi > 3 ? `prices are rising ${x.cpi.toFixed(1)}% a year` : "prices are falling, which goes with a weak economy") },
   jobs: { label: "jobs", f: (x) => clamp(-8 * (x.u - 5), -30, 8), good: "work is easy to find", bad: (x) => `unemployment is ${x.u.toFixed(1)}%` },
-  wages: { label: "pay", f: (x) => clamp(3 * (x.wage - x.cpi), -8, 8), good: "pay is rising faster than prices", bad: () => "prices are rising faster than pay" },
+  wages: { label: "pay", f: (x) => clamp(3 * (x.wage - x.cpi), -8, 8), good: "pay is rising faster than prices", bad: () => "prices are rising faster than pay", flipGood: "wage bills are rising no faster than prices", flipBad: "wage bills are rising faster than prices" },
   growth: { label: "growth", f: (x) => clamp(2.5 * (x.growth - 2), -10, 6), good: "the economy is growing well", bad: (x) => (x.growth < 0 ? "the economy is shrinking" : "the economy is barely growing") },
   mortgage: { label: "interest rates", f: (x) => clamp(-2 * (x.mort - 6) - 5 * x.mort12, -16, 8), good: "repayments are easing", bad: (x) => (x.mort12 > 0.3 ? "repayments have jumped in the past year" : `mortgage rates are ${x.mort.toFixed(1)}%`) },
   savings: { label: "savings", f: (x) => clamp(2.5 * (x.dep - 3.5), -6, 6), good: "savings are earning a decent return", bad: () => "savings are earning very little" },
-  homes: { label: "home prices", f: (x) => clamp(0.5 * x.house, -6, 5), good: "home values are rising", bad: () => "home values are falling" },
+  homes: { label: "home prices", f: (x) => clamp(0.5 * x.house, -6, 5), good: "home values are rising", bad: () => "home values are falling", flipGood: "homes are getting easier to afford", flipBad: "home prices are climbing out of reach" },
   dollar: { label: "the dollar", f: (x) => clamp(-0.5 * (x.aud - 67), -6, 6), good: "a lower dollar is lifting export earnings", bad: () => "a high dollar is squeezing exporters" },
   books: { label: "the Budget", f: (x) => clamp(-1.2 * Math.max(0, x.debt - GOAL.maxDebt) - 2 * Math.max(0, -x.budget - 3) + (x.budget >= 0 ? 2 : 0), -15, 2), good: "the Budget is in surplus", bad: (x) => (x.debt > GOAL.maxDebt ? `government debt is ${Math.round(x.debt)}% of GDP` : "the deficit is very large") },
 };
@@ -90,7 +91,7 @@ export function groupTarget(group, facts) {
     if (pts < -0.5 && (!worst || pts < worst.pts)) worst = { key: k, pts };
   }
   const words = (t, good) => { if (!t) return null; const T = TERMS[t.key], flip = group.w[t.key] < 0;   // a negative weight turns the wording round
-    return (good !== flip ? T.good : T.bad(facts)) || null; };
+    return (flip ? (good ? T.flipGood || T.bad(facts) : T.flipBad || T.good) : good ? T.good : T.bad(facts)) || null; };
   return { score: clamp(score, 0, 100), cheer: best ? words(best, true) : null, gripe: worst ? words(worst, false) : null, best, worst };
 }
 
@@ -250,7 +251,12 @@ export class Politics {
   }
 
   // ---------------------------------------------------------------- decisions
-  _note(game, text, pts) { if (Math.abs(pts) >= 0.15) this.s.ledger.push({ date: game.snap.date, text, pts: +pts.toFixed(1) }); if (this.s.ledger.length > 40) this.s.ledger.splice(0, this.s.ledger.length - 40); }
+  _note(game, text, pts) {
+    const L = this.s.ledger, last = L[L.length - 1], date = game.snap.date;
+    if (last && last.date === date && last.text === text) last.pts = +(last.pts + pts).toFixed(1);   // two droughts answered in one month are one line
+    else if (Math.abs(pts) >= 0.15) L.push({ date, text, pts: +pts.toFixed(1) });
+    if (L.length > 40) L.splice(0, L.length - 40);
+  }
   /**
    * The Budget's settings moved (the player's decision, or the autopilot Treasurer's). from, to: { leverKey: value }.
    * Returns the reaction (fiscalReaction) after applying it to the groups' glow.
@@ -272,7 +278,7 @@ export class Politics {
       const r = responseReaction(seat, cardId, rec); if (!r.pts) continue;
       s.capital = clamp(s.capital + r.pts, -12, 12);
       if (r.state && s.leans[rec.state] != null) s.leans[rec.state] = clamp(s.leans[rec.state] + r.state, -5, 5);
-      this._note(game, r.pts > 0 ? `Help after ${rec.title}` : `The answer to ${rec.title}`, r.pts);
+      this._note(game, r.pts > 0 ? `Help after ${theTitle(rec.title)}` : `The answer to ${theTitle(rec.title)}`, r.pts);
     }
     const live = new Set(game.shocks.active.map((r) => r.key));
     for (const id of Object.keys(s.counted)) if (!live.has(id.split(":")[0])) delete s.counted[id];
@@ -342,7 +348,7 @@ export class Politics {
       facts: { cpi: facts.cpi, u: facts.u, debt: facts.debt, growth: facts.growth, mort: facts.mort }, platform: s.platform, by: { treasurer: seatsNow.treasurer, rba: seatsNow.rba } };
     const govName = this.gov.name, oppName = this.opp.name, final = mode === "campaign" && s.term >= POL.terms;
     news.push({ kind: "politics", source: "Election", icon: "🗳", major: true, election: true,
-      headline: result === "out" ? `${oppName} wins the election: the government is voted out` : result === "minority" ? `Hung parliament: ${govName} clings on with ${seats.gov} seats` : result === "landslide" ? `${govName} returned in a landslide, ${seats.gov} seats to ${seats.opp}` : `${govName} returned with ${seats.gov} seats`,
+      headline: result === "out" ? `The ${oppName} wins the election: the government is voted out` : result === "minority" ? `Hung parliament: ${govName} clings on with ${seats.gov} seats` : result === "landslide" ? `${govName} returned in a landslide, ${seats.gov} seats to ${seats.opp}` : `${govName} returned with ${seats.gov} seats`,
       why: `Two-party vote ${tpp.toFixed(1)} to ${(100 - tpp).toFixed(1)}. ${this.moodLine(facts)}` });
     if (result === "out") {
       // a new government: the blame resets, the mood of the economy does not
@@ -362,7 +368,7 @@ export class Politics {
     if (mode === "campaign" && !s.ended) {
       const T = seatsNow.treasurer === "player", R = seatsNow.rba === "player";
       const review = R ? this.governorReview(game) : null;
-      if (T && result === "out") s.ended = { kind: "votedOut", seat: "treasurer", date, title: rec.term === 1 ? "A one-term government" : `Voted out after ${plural(rec.term, "term")}`, text: `The voters have chosen ${PARTIES[s.gov].name}. ${PARTIES[s.gov].treasurer} is the new Treasurer, and you move to the Opposition benches.` };
+      if (T && result === "out") s.ended = { kind: "votedOut", seat: "treasurer", date, title: rec.term === 1 ? "A one-term government" : `Voted out after ${plural(rec.term, "term")}`, text: `The voters have chosen the ${PARTIES[s.gov].name}. ${PARTIES[s.gov].treasurer} is the new Treasurer, and you move to the Opposition benches.` };
       else if (R && review && !review.ok) s.ended = { kind: "notReappointed", seat: "rba", date, title: "Not reappointed", text: `${result === "out" ? "The new" : "The returned"} government has reviewed the Reserve Bank. Inflation was inside 1 to 4% in only ${review.inside} of the last ${review.months} months, and the Treasurer has chosen a new Governor.` };
       else if (final && (T || R)) s.ended = { kind: "finale", seat: T ? "treasurer" : "rba", date, title: result === "out" ? "The long government ends" : "Three elections, three wins", text: result === "out" ? "Nine years and more at the desk. The campaign ends here, with the voters' last word." : "Few governments last this long. The campaign ends here, at the top." };
     }
@@ -440,3 +446,28 @@ export function budgetReply(reaction, facts, opp, monthsToElection = null) {
   return { head: size === "big" ? "A horror Budget" : size === "solid" ? "A tough Budget" : "A Budget that trims", tone: "take", who,
     reply: facts.u > 5.2 ? "\u201cCutting while people are losing their jobs will cost more jobs. This is the wrong medicine at the wrong time.\u201d" : facts.debt > GOAL.maxDebt || facts.budget < -3 ? "\u201cThe repair is needed. It is being paid for by the people who can least afford it.\u201d" : "\u201cThese are cuts by choice, not by need. Families will remember them.\u201d" };
 }
+
+/*
+ * Calibration (tools/politics-check.mjs, 16 games of 10 years each, balance pass 3, POL as above, 25 Dec 2026).
+ * "Won" counts majorities and hung parliaments the government survives.
+ *
+ *   play style                                   1st election   then                            how it ends
+ *   Observe, both seats on autopilot             12 of 16       12, 13 of 16                    never (nobody to sack)
+ *   Both seats, staff advice, no Budget changes  12 of 16       9 of 12, 6 of 9                 6 finish three terms, 10 voted out
+ *   Governor following staff advice              13 of 16       12, 12                          all 16 reach the finale
+ *   Governor who never moves the rate             7 of 16       9 of 15, 6 of 14                3 not reappointed
+ *   Governor with a beginner's rule              11 of 16       8 of 15, 6 of 15                3 not reappointed
+ *   Treasurer who does nothing, or refuses
+ *     all disaster help                           6 of 16       1 of 6                          all voted out
+ *   Both seats held and left alone                1 of 15       -                               15 voted out, 1 replaced
+ *   Sensible + maximum giveaway on election eve  13 of 16       1 of 3                          11 replaced in term 2, 5 voted out
+ *   Sensible + big giveaway a year out           11 of 16       4 of 9                          mostly voted out
+ *   Payments up 1% of GDP every Budget            5 of 16       2 of 5                          all voted out
+ *   Deep cuts, held                               5 of 16       4 of 5                          14 voted out, 2 finish
+ *   Maximum spending, tax cuts, 0.1% rate        -              -                               Governor resigns, Sep-Oct 2028
+ *   Maximum cuts, tax rises, 10% rate            -              -                               Treasurer replaced, Jan 2028
+ *
+ * What to keep true when changing anything: careful play wins about three elections in four; an election-eve
+ * giveaway can win one election and must cost the next; doing nothing loses more often than it wins; the two
+ * reckless styles end inside two years.
+ */

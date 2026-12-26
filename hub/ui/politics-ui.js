@@ -58,7 +58,7 @@ export function createPoliticsUi({ root, game, observing, on, toast }) {
     const g = game(), v = g.poll(), s = v.seats, mine = g.snap.seats.treasurer === "player" || g.snap.seats.rba === "player";
     const canvas = h("canvas", { class: "chart pol-chart", role: "img", "aria-label": "The government's share of the two-party vote, month by month" });
     const out = [head("Politics"),
-      h("p", { class: "dim small", text: `${v.gov.name} governs, led by Prime Minister ${v.gov.leader}. ${v.opp.name}, led by ${v.opp.leader}, wants the job.` }),
+      h("p", { class: "dim small", text: `The ${v.gov.name} governs, led by Prime Minister ${v.gov.leader}. The ${v.opp.name}, led by ${v.opp.leader}, wants the job.` }),
       h("h3", { text: "If an election were held today" }), voteBar(v.tpp, v.gov, v.opp), seatBar(s, v.gov, v.opp),
       h("p", { class: "small", text: `The government would be ${VERDICT_WORDS[v.verdict]}. ` + (v.next ? `The next election is in ${dateWords(v.next)}, ${v.monthsToElection === 0 ? "this month" : plural(v.monthsToElection, "month") + " away"}.` : "No election is called in a scenario.") }),
       h("h3", { text: "The voters" }),
@@ -105,8 +105,8 @@ export function createPoliticsUi({ root, game, observing, on, toast }) {
     const why = [top.mood >= 52 && top.cheer ? `${cap(top.noun)} backed the government: ${top.cheer}.` : "", low.mood < 50 && low.gripe ? `${cap(low.noun)} turned against it: ${low.gripe}.` : ""].filter(Boolean);
     const late = e.tpp - e.poll;
     const what = e.result === "out"
-      ? `${opp.name} forms a government under ${opp.leader}. ` + (e.by.treasurer === "player" ? "" : `Its instinct with money: ${STYLE[e.newStyle].toLowerCase()}`)
-      : e.result === "minority" ? `No party has ${POL.majority} seats. The independents have agreed to back ${gov.name}, so it governs on, by their leave.` : `${gov.name} governs for another three years.`;
+      ? `The ${opp.name} forms a government under ${opp.leader}. ` + (e.by.treasurer === "player" ? "" : `Its instinct with money: ${STYLE[e.newStyle].toLowerCase()}`)
+      : e.result === "minority" ? `No party has ${POL.majority} seats. The independents have agreed to back the ${gov.name}, so it governs on, by their leave.` : `The ${gov.name} governs for another three years.`;
     g.politics.seenNight();
     card("election", "Election night", [
       h("div", { class: "el-kicker", text: `Election night · ${dateWords(e.date)}` }), h("h2", { text: head }),
