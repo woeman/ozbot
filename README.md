@@ -47,6 +47,7 @@ Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no
 | `hub/advisors/` | The advisory team: six economists in 3D who brief the player, run the lessons and answer questions. See "The advisers" below. |
 | `dist/advisors.js`, `dist/advisors-3d.js` | The advisers' own two bundles. `dist/hub.js` does not contain them and does not need them. |
 | `hub/shocks/` | Milestone 5. `catalogue.js` is every shock (odds, places, tiers, effects, headlines, the "why"). `engine.js` rolls them each month from the weather and the state of the economy, paces them, and applies response cards. `responses.js` is the Treasurer's and Reserve Bank's cards. `managers.js` is the stand-in manager for each business that is not connected yet. Pure, tested under node. |
+| `hub/watch/` | Watch me play: `index.html?watch=1` plays the game by itself with no clicks, no panels and no saving. `&style=` picks `roadtrip`, `disasters`, `decade` or `seasons`; `&chapter=` starts part-way; `&tv=1` ignores keys. Notes are at the top of `hub/watch/index.js`. |
 | `hub/observe/commentary.js` | The explainer: news items that say why the numbers moved. |
 | `hub/round.js`, `hub/budget.js`, `hub/glossary.js` | Small pure helpers: the one rounding every panel and the goal share; a Budget's size in dollars with its warning; one plain sentence for each piece of jargon. |
 | `hub/fx/` | What the map draws for events: fire fronts, flood water, cyclones, and arrows from Canberra and Martin Place. See its README. |
