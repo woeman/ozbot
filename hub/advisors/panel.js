@@ -68,6 +68,7 @@ export function startAdvisors({ hub, oz, base }) {
     if (verb === "drawer") hub.openDrawer(arg);
     else if (verb === "chart") hub.openSide({ type: "chart", key: arg });
     else if (verb === "news") hub.openSide({ type: "news" });
+    else if (verb === "politics") hub.openSide({ type: "politics" });
     else if (verb === "site") { const it = oz.markers.items.find((i) => i.site.id === arg); if (it) oz.selectSite(it.site); else hub.openSide({ type: "site", id: arg }); }
     else if (verb === "lens") { hub.st.lens = arg; hub.lens.set(arg, hub.game.snap); hub.renderAll(); }
     else if (verb === "panel") { openPanel(arg); return; }

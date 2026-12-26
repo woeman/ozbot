@@ -30,7 +30,7 @@ const TARGETS = JSON.parse(readFileSync(new URL("./balance-targets.json", import
 // Each player answers whatever the game is waiting on. `auto` seats answer themselves.
 const cardFor = (g, seat, pick) => { for (const d of g.decisions(seat)) g.respond(d.key, seat, pick(d)); };
 const quietCard = (d) => (d.options.includes("none") ? "none" : d.options.includes("hold") ? "hold" : d.options[d.options.length - 1]);
-const PLAYERS = {
+export const PLAYERS = {
   // sits in the Governor's chair and never moves the rate
   frozenRba: { seats: { rba: "player" }, rba: (g) => g.decideRate(g.snap.national.cash), rbaCard: quietCard },
   // a beginner's rule of thumb: inflation above the band, up a quarter point; below it, down a quarter point

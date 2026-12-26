@@ -40,6 +40,7 @@ function weight(n) {
   if (n.kind === "explain") return 50;
   if (n.kind === "subgame") return 26;
   if (n.kind === "calendar") return 18;
+  if (n.kind === "politics") return n.election ? 0 : n.major ? 62 : n.source === "Opposition" ? 40 : 24;   // election night has its own card
   return 0;
 }
 

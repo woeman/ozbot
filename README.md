@@ -49,6 +49,7 @@ Or double-click `index.html`. It runs in Chrome, Edge, Safari or Firefox with no
 | `hub/shocks/` | Milestone 5. `catalogue.js` is every shock (odds, places, tiers, effects, headlines, the "why"). `engine.js` rolls them each month from the weather and the state of the economy, paces them, and applies response cards. `responses.js` is the Treasurer's and Reserve Bank's cards. `managers.js` is the stand-in manager for each business that is not connected yet. Pure, tested under node. |
 | `hub/observe/commentary.js` | The explainer: news items that say why the numbers moved. |
 | `hub/round.js`, `hub/budget.js`, `hub/glossary.js` | Small pure helpers: the one rounding every panel and the goal share; a Budget's size in dollars with its warning; one plain sentence for each piece of jargon. |
+| `hub/politics.js`, `hub/report.js` | Voters, polls, the two parties, Budget night, elections and the ways a game ends; and the report card. See "Politics and endings" below. `hub/ui/politics-ui.js` is their screens. |
 | `hub/fx/` | What the map draws for events: fire fronts, flood water, cyclones, and arrows from Canberra and Martin Place. See its README. |
 | `dist/hub.js` | The built bundle that `index.html` loads. Committed so the game runs straight from a download. |
 
@@ -92,14 +93,43 @@ Still rough, in order of how much it matters for teaching:
    turns on (balance pass 3; games saved before it keep their old settings). Inflation still falls about twice
    as far as the Bank's model says, and still starts to move in the first months, where the real thing takes a year.
    The campaign goal is 18 good months with unemployment at 5.5% or lower (it was 12 months at 5.0%, exactly
-   where unemployment settles, so the result was a coin flip). Sensible play is returned in 10 to 12 games
-   of 16; a Governor who never moves the rate in 4.
-2. **Extreme play runs away.** Maximum spending at a 0.1% cash rate gives 30% inflation; maximum cuts at 10%
-   gives 17% unemployment. Nothing stops it or ends the game.
+   where unemployment settles, so the result was a coin flip). Good months still lift every group of voters,
+   but the election itself is now decided by the polls: see "Politics and endings" below.
+2. **Extreme play still runs away, but it now ends the game.** Maximum spending at a 0.1% cash rate gives 30%
+   inflation and the Governor resigns in late 2028; maximum cuts at 10% gives 17% unemployment and the party
+   room replaces the Treasurer in January 2028.
 3. **Trend growth is 2% a year**, where Australia averaged 3.2%, so the same size of shock is more likely
    to show up as a recession.
 4. **The current account** starts in deficit, as it should, but drifts into surplus over decades.
 5. **The dollar and unemployment** still move less than the real ones.
+
+## Politics and endings
+
+A campaign is three terms: elections in May 2030, 2033 and 2036 (every three years from the first May at
+least three years after the game starts). `hub/politics.js` holds all of it and has no screen code.
+
+- **Voters.** Five groups (the mortgage belt, renters and wage earners, retirees, business, the bush), each
+  with its own weights on prices, jobs, pay, growth, mortgage rates, savings rates, home prices, the dollar and
+  the Budget. A group's mood drifts toward what the economy deserves, about an eighth of the way each month, so
+  voters feel the last year most. A rate rise pleases retirees and hurts the mortgage belt.
+- **Polls.** Approval becomes a two-party vote, and the vote becomes seats in a 150-seat House, state by state.
+  76 is a majority, 90 a landslide; fewer than 76 with the lead is a hung parliament.
+- **Two invented parties**, Wattle (in office at the start) and Jacaranda. Lose an election while you hold the
+  Treasury and the game ends; on autopilot the other party takes over with the opposite Budget habits.
+- **Budget night.** Every Budget is scored by each group. Giveaways buy a short glow that fades in about a
+  year, buy less when inflation or debt is high or the election is close, and losses hurt more than gains please.
+  The Opposition replies. Help after a disaster earns lasting credit where it landed.
+- **Endings** (campaign only, and only for a seat you hold): voted out; replaced by the party room after six
+  months with approval under 30; a Governor who lets inflation pass 7% or fall below -1.5% for nine months
+  resigns; a Governor who kept inflation inside 1 to 4% less than a third of the time is not reappointed; and
+  the finale after the third election. Every ending shows the report card and offers "Play on in the sandbox".
+- **Report card** (`hub/report.js`, menu "Report card" at any time): six subjects graded A to E against the
+  targets and against Australia 1993 to 2019, what moved the polls, each election, and three lessons drawn from
+  what happened. A scenario's own result appears on it through `game.scenarioResult()`.
+
+`node tools/politics-check.mjs --seeds 16 --years 10` plays every style in `tools/balance.mjs` and prints
+elections won and endings; `--pol k=v` tries a setting. The latest table is at the foot of `hub/politics.js`.
+Scenario games show polls and Budget night but hold no election and have no ending of their own.
 
 ## The advisers
 

@@ -53,6 +53,15 @@ const path = require("path"), fs = require("fs"), assert = require("assert");
   await page.locator("#fiscalBudget").click();
   assert.match(await text("#budgetNote"), /Budget delivered/);
   assert.match(await text("#budgetNote"), /What to watch/i);
+  // Budget night: how each group of voters took it, and the Opposition's reply
+  assert.match(await text("#election"), /Budget night/i);
+  assert.match(await text("#election"), /mortgage belt/i);
+  await shot("03b-budget-night");
+  await page.locator("#budgetOk").click();
+  assert.ok(!(await page.locator("#election").isVisible()), "the Budget night card closes");
+  assert.match(await text("#pollChip"), /\d/, "the poll chip is in the top bar");
+  // later Budget nights and election nights are part of the game now; the rest of this script is about other things
+  await page.addLocatorHandler(page.locator("#election #budgetOk, #election #electionOk"), async (b) => { await b.first().click(); });
   assert.match(await text("#seats"), /start on 1 July/);
 
   // a site panel from the map, the news, a chart and a lens

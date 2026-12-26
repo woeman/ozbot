@@ -23,7 +23,7 @@ test("every briefing names a real adviser, a mood they can play, and has plain t
         assert.ok(BY_ID[t.who], `unknown adviser ${t.who}`);
         assert.ok(MOODS.includes(t.mood), `unknown mood ${t.mood}`);
         assert.ok(t.title && t.text && !/undefined|NaN/.test(t.title + t.text), `bad text in ${t.id}: ${t.text}`);
-        if (t.action) assert.ok(["drawer", "chart", "site", "lens", "news", "panel"].includes(t.action.do[0]));
+        if (t.action) assert.ok(["drawer", "chart", "site", "lens", "news", "panel", "politics"].includes(t.action.do[0]));
         seen.add(t.key);
       }
     }
