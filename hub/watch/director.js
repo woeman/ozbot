@@ -105,9 +105,11 @@ export class Director {
 
   // ---------------------------------------------------------------- light, season and weather
   sun(month, deg, morning) { this.S.lighting.timeOfDay = hourFor(month, deg, morning); this.expose(deg); }
-  /** Open the lens up after dark, so the cities, fires and starlit land can be seen. */
-  exposeNow() { this.expose(elevation(this.month, this.S.lighting.timeOfDay)); }
-  expose(deg) { this.S.lighting.exposure = EXPOSURE + 0.75 * smooth((1 - deg) / 7); }
+  /** Set the exposure by the sun: stopped down a little at midday, opened up after dark (more so from high up) so city lights, fires and the land can be seen. */
+  expose(deg) {
+    const high = this.o ? smooth((this.o.ld - 6.9) / 1.2) : 0;
+    this.S.lighting.exposure = EXPOSURE - 0.22 * smooth((deg - 24) / 26) + (0.75 + 0.7 * high) * smooth((1 - deg) / 7);
+  }
   /** A month with its usual weather (no game running), plus any extra weather given as shocks. */
   setMonth(m) { this.month = this.S.lighting.month = m; }
   season(month, { enso = 0, shocks = [] } = {}) {

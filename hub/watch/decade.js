@@ -96,7 +96,7 @@ const chapter = (i) => {
     start(d) {
       if (!S.play || i === 0 || d.game !== S.play.g) { S.play = new Play(d, { seed: S.seed || (S.seed = WORLDS[Math.floor(Math.random() * WORLDS.length)]) }); S.recent.clear(); }
       if (i) S.play.skipTo(`${y}-01`); else S.play.board();
-      Object.assign(S, { m: 0, next: MONTH, held: 4, p: null, hour: null, way: 1, lensed: false, done: false, arrows: null });
+      Object.assign(S, { m: 0, next: 9, held: 7, p: null, hour: null, way: 1, lensed: false, done: false, arrows: null });
       S.p = pose([134 + i, -28, 4600 - i * 150, (i - 2) * 6, 60]);
       fly(d, pose([[151.2, -33.86, 90, -50, 23], [115.84, -31.96, 90, -90, 22], [144.96, -37.83, 90, 30, 23], [153.03, -27.47, 86, 66, 23], [138.6, -34.93, 90, -50, 24]][i]), { T: 9 });
       d.caption(String(y), 5);

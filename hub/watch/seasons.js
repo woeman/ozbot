@@ -2,6 +2,7 @@
 // calendar does the work: crops planted and cut, snow down and gone, the wet season and the dry, the lights at night.
 import { film } from "./director.js";
 import { lerp } from "./camera.js";
+import { lights } from "./roadtrip.js";
 
 /** Run the calendar from month `a` to month `b` (13 is the next January) across the shot. */
 const year = (a, b, enso = 0) => (d, dt, u) => {
@@ -30,11 +31,11 @@ export default {
     ]),
     film("The wet and the dry", [
       { cap: "The Top End, September to June", s: 40, m: 9, sun: [30, 26], tick: year(9, 18, -1), k: [[131.8, -14.6, 1250, 6, 46], [132.2, -14.0, 1000, 0, 42], [132.8, -13.6, 900, -10, 40]] },
-      { cap: "Kakadu", s: 26, m: 11, sun: [22, 14], tick: year(11, 15, -1), k: [[132.0, -12.3, 260, 40, 32], [132.4, -12.7, 180, 22, 29], [132.6, -13.0, 170, 2, 29]] },
+      { cap: "Kakadu", s: 20, m: 11, sun: [22, 14], tick: year(11, 15, -1), k: [[132.0, -12.3, 260, 40, 32], [132.4, -12.7, 180, 22, 29], [132.6, -13.0, 170, 2, 29]] },
     ]),
     film("The whole country breathing", [
-      { cap: "Australia, one year", s: 48, m: 1, sun: [36, 34], tick: year(1, 13), k: [[134.2, -27.6, 5300, -7, 64], [134.4, -27.8, 4800, 0, 60], [134.6, -28, 5000, 7, 61]] },
-      { join: true, s: 18, m: 1, sun: [34, -10], stop: true, k: [[134.6, -28, 5000, 7, 61], [134.4, -27.8, 4700, 9, 60], [134.3, -27.8, 4600, 10, 60]] },
+      { cap: "Australia, one year", s: 36, m: 1, sun: [36, 34], tick: year(1, 13), k: [[134.2, -27.6, 5300, -7, 64], [134.4, -27.8, 4800, 0, 60], [134.6, -28, 5000, 7, 61]] },
+      { join: true, tick: lights(0.72, 0.95), s: 22, m: 1, sun: [34, -10], stop: true, k: [[134.6, -28, 5000, 7, 61], [134.4, -27.8, 4700, 9, 60], [134.3, -27.8, 4600, 10, 60]] },
     ]),
   ],
 };
